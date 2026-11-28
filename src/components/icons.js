@@ -114,6 +114,13 @@ export function icon(name, { size = 20, strokeWidth = 1.85, className = '' } = {
     case 'transport':
       return `<svg ${common}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.5 2.8C2.1 11.1 2 11.5 2 12v4c0 .6.4 1 1 1h2"></path><circle cx="7" cy="17" r="2"></circle><path d="M9 17h6"></path><circle cx="17" cy="17" r="2"></circle></svg>`;
 
+    case 'laundry':
+    case 'washing-machine':
+      return `<svg ${common}><rect x="4" y="2" width="16" height="20" rx="2"></rect><circle cx="12" cy="13" r="5"></circle><path d="M12 18a5 5 0 0 0 5-5"></path><circle cx="8" cy="6" r="1"></circle><circle cx="12" cy="6" r="1"></circle></svg>`;
+
+    case 'shirt':
+      return `<svg ${common}><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"></path></svg>`;
+
     default:
       return `<svg ${common}><circle cx="12" cy="12" r="10"></circle></svg>`;
   }
@@ -123,6 +130,7 @@ export function icon(name, { size = 20, strokeWidth = 1.85, className = '' } = {
 export function getJobRoleIcon(role) {
   const r = String(role || '').toLowerCase();
   if (r.includes('clean') || r.includes('housekeep') || r.includes('room service')) return 'sparkles';
+  if (r.includes('laundry')) return 'laundry';
   if (r.includes('cook') || r.includes('chef') || r.includes('kitchen')) return 'utensils';
   if (r.includes('reception') || r.includes('front desk') || r.includes('desk')) return 'concierge-bell';
   if (r.includes('manager') || r.includes('admin') || r.includes('supervisor') || r.includes('lead')) return 'shield';

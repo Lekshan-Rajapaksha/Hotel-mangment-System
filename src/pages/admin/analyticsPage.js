@@ -3,6 +3,7 @@ import { subscribeAllBookings } from '../../services/bookingService.js';
 import { subscribeUtilityBills } from '../../services/utilityBillService.js';
 import { subscribeAllSalaryPayments, subscribeEmployees, deleteSalaryPayment } from '../../services/employeeService.js';
 import { subscribeCommissions } from '../../services/commissionService.js';
+import { subscribeLaundryOrders } from '../../services/laundryService.js';
 import { openPrintSalaryBill } from '../../components/printSalaryBill.js';
 import { formatCurrency, formatDate, nightCount, MONTHS, toDateStr } from '../../utils/dateHelpers.js';
 import { showToast } from '../../utils/toast.js';
@@ -15,12 +16,14 @@ let unsubBills = null;
 let unsubSalaries = null;
 let unsubEmployees = null;
 let unsubCommissions = null;
+let unsubLaundry = null;
 
 let allBookings = [];
 let allUtilityBills = [];
 let allSalaryPayments = [];
 let allEmployees = [];
 let allCommissions = [];
+let allLaundryOrders = [];
 
 let activeExpenseTab = 'payroll'; // 'payroll' | 'bills' | 'all'
 let currentDateFilter = null; // null for Month/Year, or 'YYYY-MM-DD'
@@ -198,6 +201,15 @@ export function renderAnalyticsPage(container) {
             <div class="stat-label">Occupancy Rate</div>
             <div class="stat-value" id="stat-occ">—</div>
             <div class="stat-sub" id="stat-occ-sub" style="color:var(--clr-text-muted)">Across 7 rooms</div>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-icon blue">${icon('laundry', { size: 24 })}</div>
+          <div>
+            <div class="stat-label">Laundry Income</div>
+            <div class="stat-value" id="stat-laundry-inc" style="color:var(--clr-primary)">—</div>
+            <div class="stat-sub" id="stat-laundry-inc-sub" style="color:var(--clr-text-muted)">0 orders</div>
           </div>
         </div>
       </div>
@@ -522,6 +534,12 @@ function startSubscriptions() {
     allCommissions = commissions || [];
     refreshData();
   });
+
+  // 6. Subscribe to Laundry Orders (paid laundry is accounted as system income)
+  unsubLaundry = subscribeLaundryOrders((orders) => {
+    allLaundryOrders = orders || [];
+    refreshData();
+  });
 }
 
 function refreshData() {
@@ -589,7 +607,22 @@ function refreshData() {
     return d && !isNaN(d.getTime()) && d.getFullYear() === year;
   });
 
+  // 5. Filter Paid Laundry Orders (Considered as Hotel Income)
+  const yearPaidLaundry = allLaundryOrders.filter(o => {
+    if (o.paymentStatus !== 'paid') return false;
+    let d = null;
+    if (o.date) {
+      d = new Date(o.date + 'T00:00:00');
+    }
+    if ((!d || isNaN(d.getTime())) && o.createdAt) {
+      d = o.createdAt?.toDate ? o.createdAt.toDate() : new Date(o.createdAt);
+    }
+    return d && !isNaN(d.getTime()) && d.getFullYear() === year;
+  });
+
   // Compute 12-month arrays
+  const monthlyRoomIncome = Array(12).fill(0);
+  const monthlyLaundryIncome = Array(12).fill(0);
   const monthlyIncome = Array(12).fill(0);
   const monthlyBills = Array(12).fill(0);
   const monthlySalaries = Array(12).fill(0);
@@ -598,8 +631,24 @@ function refreshData() {
   yearActiveBookings.forEach(b => {
     const ci = b.checkIn?.toDate ? b.checkIn.toDate() : new Date(b.checkIn);
     const m = ci.getMonth();
-    monthlyIncome[m] += Number(b.fullPrice || 0);
+    monthlyRoomIncome[m] += Number(b.fullPrice || 0);
   });
+
+  yearPaidLaundry.forEach(o => {
+    let d = null;
+    if (o.date) d = new Date(o.date + 'T00:00:00');
+    if ((!d || isNaN(d.getTime())) && o.createdAt) {
+      d = o.createdAt?.toDate ? o.createdAt.toDate() : new Date(o.createdAt);
+    }
+    if (d && !isNaN(d.getTime())) {
+      const m = d.getMonth();
+      monthlyLaundryIncome[m] += Number(o.price || 0);
+    }
+  });
+
+  for (let i = 0; i < 12; i++) {
+    monthlyIncome[i] = monthlyRoomIncome[i] + monthlyLaundryIncome[i];
+  }
 
   yearBills.forEach(b => {
     let d = null;
@@ -656,6 +705,9 @@ function refreshData() {
 
   // Selected period totals (Daily Date Filter, Year or specific month)
   let periodIncome = 0;
+  let periodRoomIncome = 0;
+  let periodLaundryIncome = 0;
+  let periodLaundryList = [];
   let periodBills = 0;
   let periodSalaries = 0;
   let periodCommissions = 0;
@@ -676,7 +728,7 @@ function refreshData() {
     const dateObj = new Date(tY, tM - 1, tD);
     targetDateLabel = formatDate(dateObj, true);
 
-    // Bookings checking in on targetDate (generates revenue for the day)
+    // Bookings checking in on targetDate (generates room revenue for the day)
     const checkInBookings = allBookings.filter(b => {
       if (b.status !== 'active') return false;
       const { ciStr } = getBookingCiCoStr(b);
@@ -698,7 +750,14 @@ function refreshData() {
     checkInBookingsCount = checkInBookings.length;
     occupiedRoomsCount = occupiedRooms.size;
 
-    periodIncome = checkInBookings.reduce((s, b) => s + Number(b.fullPrice || 0), 0);
+    const dayRoomIncome = checkInBookings.reduce((s, b) => s + Number(b.fullPrice || 0), 0);
+    periodLaundryList = allLaundryOrders.filter(o => o.paymentStatus === 'paid' && getRecordDateStr(o) === targetDate);
+    const dayLaundryIncome = periodLaundryList.reduce((s, o) => s + Number(o.price || 0), 0);
+
+    periodRoomIncome = dayRoomIncome;
+    periodLaundryIncome = dayLaundryIncome;
+    periodIncome = dayRoomIncome + dayLaundryIncome;
+
     // Period bookings for listing: all bookings active or checking in on this date
     periodBookings = activeInHouseBookings.length > 0 ? activeInHouseBookings : checkInBookings;
 
@@ -717,7 +776,10 @@ function refreshData() {
     periodExpenses = periodBills + periodSalaries + periodCommissions;
     periodProfit = periodIncome - periodExpenses;
   } else if (monthFilter === 'all') {
-    periodIncome = monthlyIncome.reduce((s, v) => s + v, 0);
+    periodRoomIncome = monthlyRoomIncome.reduce((s, v) => s + v, 0);
+    periodLaundryIncome = monthlyLaundryIncome.reduce((s, v) => s + v, 0);
+    periodIncome = periodRoomIncome + periodLaundryIncome;
+    periodLaundryList = yearPaidLaundry;
     periodBills = monthlyBills.reduce((s, v) => s + v, 0);
     periodSalaries = monthlySalaries.reduce((s, v) => s + v, 0);
     periodCommissions = monthlyCommissions.reduce((s, v) => s + v, 0);
@@ -729,12 +791,22 @@ function refreshData() {
     periodCommissionsList = yearPaidCommissions;
   } else {
     const m = parseInt(monthFilter);
-    periodIncome = monthlyIncome[m];
+    periodRoomIncome = monthlyRoomIncome[m];
+    periodLaundryIncome = monthlyLaundryIncome[m];
+    periodIncome = periodRoomIncome + periodLaundryIncome;
+    periodLaundryList = yearPaidLaundry.filter(o => {
+      let d = null;
+      if (o.date) d = new Date(o.date + 'T00:00:00');
+      if ((!d || isNaN(d.getTime())) && o.createdAt) {
+        d = o.createdAt?.toDate ? o.createdAt.toDate() : new Date(o.createdAt);
+      }
+      return d && !isNaN(d.getTime()) && d.getMonth() === m;
+    });
     periodBills = monthlyBills[m];
     periodSalaries = monthlySalaries[m];
     periodCommissions = monthlyCommissions[m];
     periodExpenses = monthlyExpenses[m];
-    periodProfit = monthlyProfit[m];
+    periodProfit = periodIncome - periodExpenses;
 
     periodBookings = yearActiveBookings.filter(b => {
       const ci = b.checkIn?.toDate ? b.checkIn.toDate() : new Date(b.checkIn);
@@ -787,6 +859,9 @@ function refreshData() {
   // Update DOM Cards
   updateFinancialCards({
     income: periodIncome,
+    roomIncome: periodRoomIncome,
+    laundryIncome: periodLaundryIncome,
+    laundryCount: periodLaundryList.length,
     expenses: periodExpenses,
     profit: periodProfit,
     bills: periodBills,
@@ -832,12 +907,15 @@ function refreshData() {
   renderWeeklyChart(periodBookings);
 
   // Render Statement & Bookings Tables
-  renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthlySalaries, monthlyCommissions, monthlyExpenses, monthlyProfit, monthFilter);
+  renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthlySalaries, monthlyCommissions, monthlyExpenses, monthlyProfit, monthFilter, monthlyLaundryIncome);
   renderRecentSummary(periodBookings);
 }
 
 function updateFinancialCards({
   income,
+  roomIncome = 0,
+  laundryIncome = 0,
+  laundryCount = 0,
   expenses,
   profit,
   bills,
@@ -878,7 +956,7 @@ function updateFinancialCards({
     if (lblProfit) lblProfit.textContent = `Net Profit${tag}`;
     if (badgeIncome) badgeIncome.textContent = 'Daily Inflow';
   } else {
-    if (lblIncome) lblIncome.textContent = 'Total Income (Bookings)';
+    if (lblIncome) lblIncome.textContent = 'Total Revenue (Rooms + Laundry)';
     if (lblExpenses) lblExpenses.textContent = 'Total Expenses';
     if (lblProfit) lblProfit.textContent = 'Net Profit';
     if (badgeIncome) badgeIncome.textContent = 'Revenue';
@@ -890,10 +968,9 @@ function updateFinancialCards({
   if (incEl) incEl.textContent = formatCurrency(income);
   if (incSub) {
     if (currentDateFilter) {
-      incSub.textContent = `${checkInBookingsCount} check-in(s) · ${occupiedRoomsCount} room(s) occupied in-house`;
+      incSub.textContent = `Rooms: ${formatCurrency(roomIncome)} (${checkInBookingsCount} check-in) · Laundry: ${formatCurrency(laundryIncome)} (${laundryCount} orders)`;
     } else {
-      const avg = bookingsCount ? Math.round(income / bookingsCount) : 0;
-      incSub.textContent = `${bookingsCount} bookings · Avg ${formatCurrency(avg)}/booking`;
+      incSub.textContent = `Rooms: ${formatCurrency(roomIncome)} (${bookingsCount} bks) · Laundry: ${formatCurrency(laundryIncome)} (${laundryCount} orders)`;
     }
   }
 
@@ -979,6 +1056,14 @@ function updateFinancialCards({
 
     if (occEl) occEl.textContent = `${occPct}%`;
     if (occSub) occSub.textContent = `${totalNights} room-nights booked of ${maxNights}`;
+  }
+
+  // Laundry income card
+  const laundryEl = document.getElementById('stat-laundry-inc');
+  const laundrySub = document.getElementById('stat-laundry-inc-sub');
+  if (laundryEl) laundryEl.textContent = formatCurrency(laundryIncome);
+  if (laundrySub) {
+    laundrySub.textContent = `${laundryCount} paid order(s) ${currentDateFilter ? 'today' : 'recorded'}`;
   }
 }
 
@@ -1809,11 +1894,12 @@ function renderWeeklyChart(bookings) {
   });
 }
 
-function renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthlySalaries, monthlyCommissions = Array(12).fill(0), monthlyExpenses, monthlyProfit, activeMonth) {
+function renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthlySalaries, monthlyCommissions = Array(12).fill(0), monthlyExpenses, monthlyProfit, activeMonth, monthlyLaundry = Array(12).fill(0)) {
   const container = document.getElementById('financial-statement-container');
   if (!container) return;
 
   const totalInc = monthlyIncome.reduce((s, v) => s + v, 0);
+  const totalLaundry = monthlyLaundry.reduce((s, v) => s + v, 0);
   const totalB = monthlyBills.reduce((s, v) => s + v, 0);
   const totalS = monthlySalaries.reduce((s, v) => s + v, 0);
   const totalComm = monthlyCommissions.reduce((s, v) => s + v, 0);
@@ -1824,6 +1910,7 @@ function renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthl
   let rowsHtml = '';
   MONTHS.forEach((mName, i) => {
     const inc = monthlyIncome[i];
+    const lnd = monthlyLaundry[i] || 0;
     const b = monthlyBills[i];
     const s = monthlySalaries[i];
     const comm = monthlyCommissions[i] || 0;
@@ -1837,8 +1924,11 @@ function renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthl
         <td data-label="Month" style="font-weight:600">
           ${isSelected ? '👉 ' : ''}${mName}
         </td>
-        <td data-label="Income" style="color:var(--clr-success); font-weight:600">
+        <td data-label="Total Income" style="color:var(--clr-success); font-weight:600">
           ${formatCurrency(inc)}
+        </td>
+        <td data-label="Laundry Income" style="color:var(--clr-primary); font-weight:500">
+          ${formatCurrency(lnd)}
         </td>
         <td data-label="Utility Bills" style="color:var(--clr-text-muted)">
           ${formatCurrency(b)}
@@ -1867,7 +1957,8 @@ function renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthl
       <thead>
         <tr>
           <th>Month</th>
-          <th>Booking Income</th>
+          <th>Total Income</th>
+          <th>Laundry Income</th>
           <th>Utility Bills</th>
           <th>Salaries Paid</th>
           <th>Commissions</th>
@@ -1883,6 +1974,7 @@ function renderFinancialStatementTable(year, monthlyIncome, monthlyBills, monthl
         <tr>
           <td>Total ${year}</td>
           <td style="color:var(--clr-success)">${formatCurrency(totalInc)}</td>
+          <td style="color:var(--clr-primary)">${formatCurrency(totalLaundry)}</td>
           <td>${formatCurrency(totalB)}</td>
           <td>${formatCurrency(totalS)}</td>
           <td>${formatCurrency(totalComm)}</td>
@@ -2019,6 +2111,10 @@ function generateReport(year, monthFilter, singleDate = null) {
     if (c.status !== 'paid') return false;
     const d = resolveDate(c); return d && d.getFullYear() === year;
   });
+  const yearLaundry = allLaundryOrders.filter(o => {
+    if (o.paymentStatus !== 'paid') return false;
+    const d = resolveDate(o); return d && d.getFullYear() === year;
+  });
 
   // ── Period-level filter ───────────────────────────────────────────────────────
   function inMonth(rec) {
@@ -2055,13 +2151,20 @@ function generateReport(year, monthFilter, singleDate = null) {
     ? allCommissions.filter(c => c.status === 'paid' && getRecordDateStr(c) === singleDate)
     : (isAllMonths ? yearCommissions : yearCommissions.filter(inMonth));
 
+  const laundries = isSingleDate
+    ? allLaundryOrders.filter(o => o.paymentStatus === 'paid' && getRecordDateStr(o) === singleDate)
+    : (isAllMonths ? yearLaundry : yearLaundry.filter(inMonth));
+
   // ── Period totals ─────────────────────────────────────────────────────────────
-  const totalIncome = isSingleDate
+  const totalRoomIncome = isSingleDate
     ? books.filter(b => {
         const { ciStr } = getBookingCiCoStr(b);
         return ciStr === singleDate;
       }).reduce((s, b) => s + Number(b.fullPrice || 0), 0)
     : books.reduce((s, b) => s + Number(b.fullPrice || 0), 0);
+
+  const totalLaundryIncome = laundries.reduce((s, o) => s + Number(o.price || 0), 0);
+  const totalIncome        = totalRoomIncome + totalLaundryIncome;
 
   const totalBills       = bills.reduce((s, b) => s + Number(b.amount || 0), 0);
   const totalSalaries    = sals.reduce((s, p) => s + Number(p.totalPaid || p.amount || 0), 0);
@@ -2080,6 +2183,9 @@ function generateReport(year, monthFilter, singleDate = null) {
   yearBookings.forEach(b => {
     const ci = b.checkIn?.toDate ? b.checkIn.toDate() : new Date(b.checkIn);
     mInc[ci.getMonth()] += Number(b.fullPrice || 0);
+  });
+  yearLaundry.forEach(o => {
+    const d = resolveDate(o); if (d) mInc[d.getMonth()] += Number(o.price || 0);
   });
   yearBills.forEach(b => {
     const d = resolveDate(b); if (d) mBill[d.getMonth()] += Number(b.amount || 0);
@@ -2184,6 +2290,17 @@ function generateReport(year, monthFilter, singleDate = null) {
     </tr>`;
   }).join('') || '<tr><td colspan="4" class="empty">No commissions for this period.</td></tr>';
 
+  const sortedLaundries = [...laundries].sort((a, b) => (resolveDate(b)?.getTime()||0) - (resolveDate(a)?.getTime()||0));
+  const laundryDetailHtml = sortedLaundries.map((l, idx) => {
+    return `<tr class="${idx % 2 === 0 ? 'row-even' : ''}">
+      <td>${fmtD(l.date || l.createdAt)}</td>
+      <td><strong>${escapeHtml(l.guestName || 'Customer')}</strong></td>
+      <td>${l.roomNumber ? 'Room ' + escapeHtml(l.roomNumber) : 'Walk-in'}</td>
+      <td>${escapeHtml(l.items || 'Laundry Service')}</td>
+      <td class="col-num income">${formatCurrency(l.price || 0)}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="5" class="empty">No laundry records for this period.</td></tr>';
+
   // ── Return the complete report body HTML ──────────────────────────────────────
   return {
     periodLabel,
@@ -2205,7 +2322,7 @@ function generateReport(year, monthFilter, singleDate = null) {
       <div class="kpi-card income-card">
         <div class="kpi-label">💰 Total Income</div>
         <div class="kpi-value">${formatCurrency(totalIncome)}</div>
-        <div class="kpi-sub">${books.length} booking${books.length !== 1 ? 's' : ''}</div>
+        <div class="kpi-sub">Rooms: ${formatCurrency(totalRoomIncome)} · Laundry: ${formatCurrency(totalLaundryIncome)}</div>
       </div>
       <div class="kpi-card expense-card">
         <div class="kpi-label">💸 Total Expenses</div>
@@ -2240,8 +2357,16 @@ function generateReport(year, monthFilter, singleDate = null) {
     <div class="section-title">🧾 Profit &amp; Loss Statement</div>
     <div class="fin-summary" style="margin-bottom:28px;">
       <div class="fin-row">
-        <span>💰 Gross Income (Booking Revenue)</span>
+        <span>💰 Gross Revenue (Rooms + Laundry)</span>
         <strong style="color:#16a34a">${formatCurrency(totalIncome)}</strong>
+      </div>
+      <div class="fin-row" style="font-size:12px; color:#4b5563">
+        <span>&nbsp;&nbsp;&nbsp;🏨 Room Bookings Revenue (${books.length} bookings)</span>
+        <span>${formatCurrency(totalRoomIncome)}</span>
+      </div>
+      <div class="fin-row" style="font-size:12px; color:#4b5563">
+        <span>&nbsp;&nbsp;&nbsp;🧺 Laundry Services Revenue (${laundries.length} orders)</span>
+        <span>${formatCurrency(totalLaundryIncome)}</span>
       </div>
       <div class="fin-row">
         <span>&nbsp;&nbsp;&nbsp;⚡ Less: Utility Bills</span>
@@ -2378,6 +2503,27 @@ function generateReport(year, monthFilter, singleDate = null) {
           <tr>
             <td colspan="3">TOTAL COMMISSIONS &nbsp;(${comms.length} payment${comms.length !== 1 ? 's' : ''})</td>
             <td class="col-num">${formatCurrency(totalCommissions)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>` : ''}
+
+    ${laundries.length > 0 ? `
+    <!-- ── LAUNDRY SERVICES TABLE ── -->
+    <div class="section">
+      <div class="section-title">🧺 Laundry Services Revenue (${periodLabel})</div>
+      <table>
+        <thead class="income-head">
+          <tr>
+            <th>Date</th><th>Customer</th><th>Room</th><th>Items / Description</th>
+            <th class="col-num">Income</th>
+          </tr>
+        </thead>
+        <tbody>${laundryDetailHtml}</tbody>
+        <tfoot class="income-foot">
+          <tr>
+            <td colspan="4">TOTAL LAUNDRY REVENUE &nbsp;(${laundries.length} order${laundries.length !== 1 ? 's' : ''})</td>
+            <td class="col-num">${formatCurrency(totalLaundryIncome)}</td>
           </tr>
         </tfoot>
       </table>
@@ -2659,6 +2805,7 @@ export function destroyAnalyticsPage() {
   if (unsubSalaries) { unsubSalaries(); unsubSalaries = null; }
   if (unsubEmployees) { unsubEmployees(); unsubEmployees = null; }
   if (unsubCommissions) { unsubCommissions(); unsubCommissions = null; }
+  if (unsubLaundry) { unsubLaundry(); unsubLaundry = null; }
   Object.values(charts).forEach(c => c?.destroy());
   charts = {};
 }

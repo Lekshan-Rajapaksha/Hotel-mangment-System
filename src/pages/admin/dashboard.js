@@ -8,6 +8,7 @@ import { renderNotificationsPage, destroyNotificationsPage } from './notificatio
 import { renderRoomSummaryPage } from './roomSummaryPage.js';
 import { renderEmployeeDetailsPage, destroyEmployeeDetailsPage } from './employeeDetailsPage.js';
 import { renderCommissionPage, destroyCommissionPage } from '../receptionist/commissionPage.js';
+import { renderLaundryPage, destroyLaundryPage } from '../laundryPage.js';
 
 let currentPage = 'calendar';
 
@@ -52,6 +53,7 @@ function loadPage(page) {
   if (currentPage !== 'employees') destroyEmployeeDetailsPage();
   if (currentPage !== 'analytics') destroyAnalyticsPage();
   if (currentPage !== 'commission') destroyCommissionPage();
+  if (currentPage !== 'laundry') destroyLaundryPage();
 
   currentPage = page;
 
@@ -63,6 +65,8 @@ function loadPage(page) {
     renderAnalyticsPage(container);
   } else if (page === 'bills') {
     renderBillsPage(container);
+  } else if (page === 'laundry') {
+    renderLaundryPage(container, { isAdmin: true });
   } else if (page === 'utility') {
     renderUtilityBillsPage(container);
   } else if (page === 'notifications') {

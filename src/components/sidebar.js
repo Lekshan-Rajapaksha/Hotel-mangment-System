@@ -20,6 +20,7 @@ export function renderSidebar(role, currentPage, onNavigate, userName) {
     { id: 'roomsummary',  icon: icon('bed'),           label: 'Room Summary' },
     { id: 'analytics',    icon: icon('analytics'),     label: 'Analytics' },
     { id: 'bills',        icon: icon('receipt'),       label: 'All Bills' },
+    { id: 'laundry',      icon: icon('laundry'),       label: 'Laundry' },
     { id: 'utility',      icon: icon('zap'),           label: 'Utility' },
     { id: 'employees',    icon: icon('users'),         label: 'Employees' },
     { id: 'commission',   icon: icon('award'),         label: 'Commission' },
@@ -29,6 +30,7 @@ export function renderSidebar(role, currentPage, onNavigate, userName) {
   const receptionLinks = [
     { id: 'calendar',     icon: icon('calendar'),      label: 'Room Calendar' },
     { id: 'bookings',     icon: icon('ticket'),        label: 'My Bookings' },
+    { id: 'laundry',      icon: icon('laundry'),       label: 'Laundry' },
     { id: 'pricing',      icon: icon('tag'),           label: 'Price Log' },
     { id: 'utilitybills', icon: icon('zap'),           label: 'Bills' },
     { id: 'employees',    icon: icon('users'),         label: 'Employees' },
