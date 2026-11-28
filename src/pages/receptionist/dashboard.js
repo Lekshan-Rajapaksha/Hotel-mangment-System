@@ -6,6 +6,7 @@ import { renderPricingPage, destroyPricingPage } from './pricingPage.js';
 import { renderUtilityBillsPage, destroyUtilityBillsPage } from './utilityBillsPage.js';
 import { renderEmployeePage, destroyEmployeePage } from './employeePage.js';
 import { renderCommissionPage, destroyCommissionPage } from './commissionPage.js';
+import { renderLaundryPage, destroyLaundryPage } from '../laundryPage.js';
 
 let currentPage = 'calendar';
 let userData = null;
@@ -51,6 +52,7 @@ function loadPage(page) {
   if (unsubPage && typeof unsubPage === 'function') { unsubPage(); unsubPage = null; }
   if (currentPage !== 'employees') destroyEmployeePage();
   if (currentPage !== 'commission') destroyCommissionPage();
+  if (currentPage !== 'laundry') destroyLaundryPage();
 
   currentPage = page;
 
@@ -61,6 +63,10 @@ function loadPage(page) {
     destroyPricingPage();
     if (currentPage === 'utilitybills') destroyUtilityBillsPage();
     renderMyBookingsPage(container);
+  } else if (page === 'laundry') {
+    destroyPricingPage();
+    if (currentPage === 'utilitybills') destroyUtilityBillsPage();
+    renderLaundryPage(container, { isAdmin: false });
   } else if (page === 'pricing') {
     if (currentPage === 'utilitybills') destroyUtilityBillsPage();
     renderPricingPage(container);
