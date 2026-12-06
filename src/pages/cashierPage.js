@@ -2,6 +2,7 @@ import { icon } from '../components/icons.js';
 import { subscribeBookings } from '../services/bookingService.js';
 import { recordCashierExpense, recordCashierPayment } from '../services/cashierService.js';
 import { bindCashierReport, renderCashierReport, renderCashierTransactions } from './cashierReport.js';
+import { formatDate } from '../utils/dateHelpers.js';
 import { showToast } from '../utils/toast.js';
 
 let cleanup;
@@ -67,7 +68,12 @@ export function renderCashierPage(container, { isAdmin = false } = {}) {
     bookingSelect.replaceChildren(new Option(items.length ? 'Select a customer' : 'No active bookings', ''));
     for (const booking of items) {
       const number = booking.bookingNumber ? ` · Booking #${booking.bookingNumber}` : '';
-      bookingSelect.add(new Option(`${booking.guestName} · Room ${booking.roomNumber}${number}`, booking.id));
+      const stay = [booking.checkIn, booking.checkOut]
+        .filter(Boolean).map(date => formatDate(date, true)).join(' to ');
+      bookingSelect.add(new Option(
+        `${booking.guestName} · Room ${booking.roomNumber}${stay ? ` · ${stay}` : ''}${number}`,
+        booking.id
+      ));
     }
     if (items.some(booking => booking.id === selected)) bookingSelect.value = selected;
     bookingSelect.disabled = items.length === 0;

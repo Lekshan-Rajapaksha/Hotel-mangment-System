@@ -4568,3 +4568,83 @@ details[open] .notif-expand-hint { transform: rotate(180deg); }
   text-align: right;
   white-space: nowrap;
 }
+
+.cashier-transaction-group + .cashier-transaction-group {
+  margin-top: 22px;
+}
+
+.cashier-transaction-group h3 {
+  font-size: 1rem;
+  margin: 12px 0 4px;
+}
+
+.cashier-report-table caption {
+  text-align: left;
+  font-weight: 700;
+  padding-bottom: 6px;
+}
+
+.cashier-print-overlay .print-preview-stage {
+  align-items: flex-start;
+}
+
+.cashier-thermal-receipt.thermal-receipt {
+  width: 72mm;
+  max-width: 72mm;
+  padding: 3mm 1mm;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  font-size: 11px;
+}
+
+.cashier-receipt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cashier-receipt-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cashier-receipt-row > strong {
+  flex-shrink: 0;
+}
+
+.cashier-receipt-heading {
+  font-size: 11px;
+  margin: 5px 0 3px;
+  break-after: avoid;
+}
+
+.cashier-receipt-transaction {
+  border-top: 1px dotted #888;
+  margin-top: 3px;
+  padding-top: 3px;
+}
+
+.cashier-receipt-entry {
+  break-inside: avoid;
+}
+
+@media print {
+  .cashier-print-overlay.mode-thermal #thermal-receipt-view {
+    width: 72mm !important;
+    max-width: 72mm !important;
+    padding: 3mm 1mm !important;
+    break-inside: auto;
+  }
+
+  #print-bill-overlay.cashier-print-overlay,
+  #print-bill-overlay.cashier-print-overlay .modal {
+    animation: none;
+    display: block;
+    overflow: visible !important;
+  }
+
+  .cashier-print-overlay :is(.print-modal-scroll, .print-preview-stage) {
+    display: block;
+  }
+}

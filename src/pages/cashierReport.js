@@ -1,7 +1,8 @@
 import { icon } from '../components/icons.js';
+import { openPrintCashierReport } from '../components/printCashierReport.js';
 import { subscribeCashierEntries } from '../services/cashierService.js';
 import {
-  buildCashierCsv, getCashierDate, getCashierRange, getCashierTransactionFields, summarizeCashierEntries
+  getCashierDate, getCashierRange, getCashierTransactionFields, groupCashierEntries, summarizeCashierEntries
 } from '../utils/cashierReport.js';
 import { formatCurrency } from '../utils/dateHelpers.js';
 
@@ -29,7 +30,7 @@ export function renderCashierReport(isAdmin) {
           </div>
         ` : ''}
         <button class="btn btn-primary" type="button" id="cashier-download" disabled>
-          ${icon('download')} Download CSV
+          ${icon('receipt')} Print / Download PDF
         </button>
       </div>
       <div class="cashier-grid cashier-report-totals" aria-live="polite">
@@ -46,16 +47,7 @@ export function renderCashierTransactions() {
     <section class="card cashier-report" aria-labelledby="cashier-transactions-title">
       <h2 id="cashier-transactions-title">Transactions</h2>
       <p id="cashier-status" role="status">Loading transactions…</p>
-      <div class="cashier-report-table" id="cashier-report-table" hidden>
-        <table>
-          <thead><tr>
-            <th scope="col">Date and time</th><th scope="col">Type</th><th scope="col">Method</th>
-            <th scope="col">Customer</th><th scope="col">Room</th><th scope="col">Description</th>
-            <th scope="col">Amount (LKR)</th>
-          </tr></thead>
-          <tbody id="cashier-transactions"></tbody>
-        </table>
-      </div>
+      <div id="cashier-transactions" hidden></div>
     </section>`;
 }
 
@@ -66,12 +58,11 @@ export function bindCashierReport(container, isAdmin) {
   const download = container.querySelector('#cashier-download');
   const rangeLabel = container.querySelector('#cashier-report-range');
   const status = container.querySelector('#cashier-status');
-  const table = container.querySelector('#cashier-report-table');
   const history = container.querySelector('#cashier-transactions');
   const totalLabels = container.querySelectorAll('[data-cashier-total]');
   let today = getCashierDate();
   let range;
-  let entries = [];
+  let groups = [];
   let totals;
   let unsubscribe;
   let midnightTimer;
@@ -98,10 +89,10 @@ export function bindCashierReport(container, isAdmin) {
     const period = isAdmin ? periodInput.value : 'daily';
     if (isAdmin) dateField.hidden = period === 'daily';
     range = getCashierRange(period, period === 'daily' ? today : dateInput.value);
-    entries = [];
+    groups = [];
     totals = undefined;
     history.replaceChildren();
-    table.hidden = true;
+    history.hidden = true;
     download.disabled = true;
     updateTotals('—');
     rangeLabel.textContent = range ? `${range.startDate}${range.endDate === range.startDate ? '' : ` to ${range.endDate}`} · Sri Lanka time` : '';
@@ -109,18 +100,16 @@ export function bindCashierReport(container, isAdmin) {
     if (!range) return;
 
     unsubscribe = subscribeCashierEntries(range, items => {
-      entries = items;
-      totals = summarizeCashierEntries(entries);
-      const rows = document.createDocumentFragment();
-      for (const entry of entries) rows.append(renderTransaction(entry));
-      history.replaceChildren(rows);
-      table.hidden = entries.length === 0;
-      status.textContent = entries.length ? '' : 'No transactions for this period.';
+      groups = groupCashierEntries(items);
+      totals = summarizeCashierEntries(items);
+      history.replaceChildren(...groups.map(renderTransactionGroup));
+      history.hidden = false;
+      status.textContent = '';
       download.disabled = false;
       updateTotals();
     }, error => {
       console.error('Could not load cashier transactions:', error);
-      table.hidden = true;
+      history.hidden = true;
       status.textContent = 'Could not load transactions.';
       download.disabled = true;
       updateTotals('Unavailable');
@@ -154,13 +143,7 @@ export function bindCashierReport(container, isAdmin) {
 
   function downloadReport() {
     if (!totals) return;
-    const csv = new Blob([buildCashierCsv(entries, totals)], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(csv);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `cashier-${range.startDate}${range.endDate === range.startDate ? '' : `-to-${range.endDate}`}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    openPrintCashierReport(groups, totals, range);
   }
 }
 
@@ -175,12 +158,44 @@ function renderTotal(id, label, glyph, color) {
     </div>`;
 }
 
-function renderTransaction(entry) {
-  const row = document.createElement('tr');
-  const amount = (entry.type === 'expense' ? -entry.amountCents : entry.amountCents) / 100;
-  for (const value of [...getCashierTransactionFields(entry), formatCurrency(amount)]) {
-    const cell = row.insertCell();
-    cell.textContent = value;
+function renderTransactionGroup(group) {
+  const section = document.createElement('section');
+  section.className = 'cashier-transaction-group';
+  const heading = document.createElement('h3');
+  const totalCents = group.categories.reduce((sum, category) => sum + category.totalCents, 0);
+  heading.textContent = `Total ${group.label.toLowerCase()} · ${formatCurrency(totalCents / 100)}`;
+  section.append(heading);
+
+  const categories = group.categories.filter(category => category.entries.length);
+  if (!categories.length) {
+    const empty = document.createElement('p');
+    empty.textContent = `No ${group.label.toLowerCase()} for this period.`;
+    section.append(empty);
   }
-  return row;
+
+  for (const category of categories) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'cashier-report-table';
+    wrapper.innerHTML = `
+      <table>
+        <caption></caption>
+        <thead><tr>
+          <th scope="col">Date and time</th><th scope="col">Method</th>
+          <th scope="col">Customer</th><th scope="col">Room</th><th scope="col">Description</th>
+          <th scope="col">Amount (LKR)</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>`;
+    wrapper.querySelector('caption').textContent = `${category.label} · ${formatCurrency(category.totalCents / 100)}`;
+    const body = wrapper.querySelector('tbody');
+    for (const entry of category.entries) {
+      const row = body.insertRow();
+      const [date, , method, customer, room, description] = getCashierTransactionFields(entry);
+      for (const value of [date, method, customer, room, description, formatCurrency(entry.amountCents / 100)]) {
+        row.insertCell().textContent = value;
+      }
+    }
+    section.append(wrapper);
+  }
+  return section;
 }
