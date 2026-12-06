@@ -68,24 +68,25 @@ export function getCashierTransactionFields(entry) {
   ];
 }
 
-export function buildCashierCsv(entries, totals) {
-  const rows = [
-    ['Date and time (Sri Lanka)', 'Type', 'Method', 'Customer', 'Room', 'Description', 'Amount (LKR)'],
-    ...entries.map(entry => [
-      ...getCashierTransactionFields(entry),
-      (entry.type === 'expense' ? -entry.amountCents : entry.amountCents) / 100
-    ]),
-    [],
-    ['Cash payments', '', '', '', '', '', totals.cashPayments / 100],
-    ['Card payments', '', '', '', '', '', totals.cardPayments / 100],
-    ['Cash expenses', '', '', '', '', '', totals.expenses / 100],
-    ['Net cash', '', '', '', '', '', totals.cashBalance / 100]
-  ];
-  return '\uFEFF' + rows.map(row => row.map(escapeCsvCell).join(',')).join('\r\n');
-}
+export function groupCashierEntries(entries) {
+  const room = { label: 'Room income', entries: [], totalCents: 0 };
+  const employee = { label: 'Employee payments', entries: [], totalCents: 0 };
+  const utility = { label: 'Utility payments', entries: [], totalCents: 0 };
+  const other = { label: 'Other cash expenses', entries: [], totalCents: 0 };
 
-function escapeCsvCell(value, column) {
-  if (typeof value === 'number') return column === 6 ? value.toFixed(2) : String(value);
-  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
-  return '"' + safe.replaceAll('"', '""') + '"';
+  for (const entry of entries) {
+    let category = room;
+    if (entry.type === 'expense') {
+      if (entry.sourceCollection === 'employeeSalaryPayments') category = employee;
+      else if (entry.sourceCollection === 'utilityBills') category = utility;
+      else category = other;
+    }
+    category.entries.push(entry);
+    category.totalCents += entry.amountCents;
+  }
+
+  return [
+    { label: 'Income', categories: [room] },
+    { label: 'Expenses', categories: [employee, utility, other] }
+  ];
 }

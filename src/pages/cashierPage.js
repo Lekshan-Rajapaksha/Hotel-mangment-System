@@ -2,6 +2,7 @@ import { icon } from '../components/icons.js';
 import { subscribeBookings } from '../services/bookingService.js';
 import { recordCashierExpense, recordCashierPayment } from '../services/cashierService.js';
 import { bindCashierReport, renderCashierReport, renderCashierTransactions } from './cashierReport.js';
+import { formatDate } from '../utils/dateHelpers.js';
 import { showToast } from '../utils/toast.js';
 
 let cleanup;
@@ -67,7 +68,12 @@ export function renderCashierPage(container, { isAdmin = false } = {}) {
     bookingSelect.replaceChildren(new Option(items.length ? 'Select a customer' : 'No active bookings', ''));
     for (const booking of items) {
       const number = booking.bookingNumber ? ` · Booking #${booking.bookingNumber}` : '';
-      bookingSelect.add(new Option(`${booking.guestName} · Room ${booking.roomNumber}${number}`, booking.id));
+      const stay = [booking.checkIn, booking.checkOut]
+        .filter(Boolean).map(date => formatDate(date, true)).join(' to ');
+      bookingSelect.add(new Option(
+        `${booking.guestName} · Room ${booking.roomNumber}${stay ? ` · ${stay}` : ''}${number}`,
+        booking.id
+      ));
     }
     if (items.some(booking => booking.id === selected)) bookingSelect.value = selected;
     bookingSelect.disabled = items.length === 0;
@@ -114,12 +120,23 @@ export function renderCashierPage(container, { isAdmin = false } = {}) {
         form.reset();
         showToast(successMessage, 'success');
       } catch (error) {
-        if (active) showToast(error.code ? 'Could not save the cashier transaction.' : error.message, 'error');
+        console.error('Cashier transaction save failed:', error.code || error.message);
+        if (active) showToast(cashierSaveError(error), 'error');
       } finally {
         updatePending(false);
       }
     });
   }
+}
+
+function cashierSaveError(error) {
+  if (error.code === 'permission-denied') {
+    return 'Cashier write was denied. Ask an administrator to check the deployed Firestore rules.';
+  }
+  if (error.code === 'unavailable') {
+    return 'Cashier could not reach Firestore. Check your connection and try again.';
+  }
+  return error.code ? 'Could not save the cashier transaction.' : error.message;
 }
 
 function renderAmountField(type) {
