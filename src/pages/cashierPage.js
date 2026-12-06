@@ -114,12 +114,23 @@ export function renderCashierPage(container, { isAdmin = false } = {}) {
         form.reset();
         showToast(successMessage, 'success');
       } catch (error) {
-        if (active) showToast(error.code ? 'Could not save the cashier transaction.' : error.message, 'error');
+        console.error('Cashier transaction save failed:', error.code || error.message);
+        if (active) showToast(cashierSaveError(error), 'error');
       } finally {
         updatePending(false);
       }
     });
   }
+}
+
+function cashierSaveError(error) {
+  if (error.code === 'permission-denied') {
+    return 'Cashier write was denied. Ask an administrator to check the deployed Firestore rules.';
+  }
+  if (error.code === 'unavailable') {
+    return 'Cashier could not reach Firestore. Check your connection and try again.';
+  }
+  return error.code ? 'Could not save the cashier transaction.' : error.message;
 }
 
 function renderAmountField(type) {
