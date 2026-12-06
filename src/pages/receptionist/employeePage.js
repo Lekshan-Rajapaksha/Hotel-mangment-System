@@ -262,8 +262,11 @@ function bindEvents() {
         date: new Date().toISOString()
       };
 
+      const submit = e.target.querySelector('button[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
       try {
-        const payId = await paySalary(emp.id, paymentRecord);
+        const payId = await paySalary(emp.id, paymentRecord, emp.name);
         showToast('Salary payment recorded! Generating bill...', 'success');
 
         // Reset manual edit flag and description
@@ -280,6 +283,8 @@ function bindEvents() {
         openPrintSalaryBill({ id: payId, ...paymentRecord }, emp);
       } catch (err) {
         showToast('Error recording salary payment', 'error');
+      } finally {
+        submit.disabled = false;
       }
     }
   });

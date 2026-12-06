@@ -1,6 +1,8 @@
 import { collection, addDoc, onSnapshot, query, orderBy, deleteDoc, doc, updateDoc, setDoc, serverTimestamp, getDocs, where } from 'firebase/firestore';
 import { db } from '../firebase.js';
 
+import { deleteCashierLinkedExpense, recordCashierLinkedExpense } from './cashierService.js';
+
 const EMPLOYEES_COL = 'employees';
 const ATTENDANCE_COL = 'employeeAttendance';
 const SALARY_COL = 'employeeSalaryPayments';
@@ -217,18 +219,10 @@ export function calculateSalaryBreakdown({ basic, fullDays = 0, halfDays = 0, to
   };
 }
 
-export async function paySalary(employeeId, paymentData) {
-  try {
-    const docRef = await addDoc(collection(db, SALARY_COL), {
-      employeeId,
-      ...paymentData,
-      createdAt: serverTimestamp()
-    });
-    return docRef.id;
-  } catch (error) {
-    console.error('Error recording salary payment:', error);
-    throw error;
-  }
+export function paySalary(employeeId, paymentData, employeeName) {
+  const note = paymentData.note ? ` · ${paymentData.note}` : '';
+  const description = `Employee salary · ${employeeName} · ${paymentData.month}/${paymentData.year}${note}`;
+  return recordCashierLinkedExpense(SALARY_COL, { ...paymentData, employeeId }, 'totalPaid', description);
 }
 
 export function subscribeSalaryPayments(employeeId, callback) {
@@ -253,13 +247,8 @@ export function subscribeSalaryPayments(employeeId, callback) {
   });
 }
 
-export async function deleteSalaryPayment(paymentId) {
-  try {
-    await deleteDoc(doc(db, SALARY_COL, paymentId));
-  } catch (error) {
-    console.error('Error deleting salary payment:', error);
-    throw error;
-  }
+export function deleteSalaryPayment(paymentId) {
+  return deleteCashierLinkedExpense(SALARY_COL, paymentId);
 }
 
 export function subscribeAllSalaryPayments(callback) {

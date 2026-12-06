@@ -85,6 +85,9 @@ export function renderUtilityBillsPage(container) {
 
   document.getElementById('add-bill-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submit = e.target.querySelector('button[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
     showSpinner();
     try {
       const billData = {
@@ -102,6 +105,7 @@ export function renderUtilityBillsPage(container) {
       console.error(err);
       showToast('Failed to add bill', 'error');
     } finally {
+      submit.disabled = false;
       hideSpinner();
     }
   });

@@ -6,6 +6,7 @@ import { getUserRole, setUserProfile } from './services/userService.js';
 import { renderLogin } from './pages/login.js';
 import { renderReceptionistDashboard } from './pages/receptionist/dashboard.js';
 import { renderAdminDashboard } from './pages/admin/dashboard.js';
+import { destroyCashierPage } from './pages/cashierPage.js';
 import { showSpinner, hideSpinner, showToast } from './utils/toast.js';
 
 let currentUser = null;
@@ -51,6 +52,7 @@ onAuthStateChanged(auth, async (user) => {
     }
   } else {
     // Not logged in
+    destroyCashierPage();
     currentUser = null;
     currentRole = null;
     renderLogin(handleLoginSuccess);

@@ -525,8 +525,11 @@ function bindEvents() {
         date: new Date().toISOString()
       };
 
+      const submit = e.target.querySelector('button[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
       try {
-        const payId = await paySalary(activeEmployee.id, paymentRecord);
+        const payId = await paySalary(activeEmployee.id, paymentRecord, activeEmployee.name);
         showToast('Salary payment recorded! Generating bill...', 'success');
         form.reset();
         const payNowInput = form.querySelector('.prof-sal-pay-now');
@@ -537,6 +540,8 @@ function bindEvents() {
         openPrintSalaryBill({ id: payId, ...paymentRecord }, activeEmployee);
       } catch (err) {
         showToast('Error recording salary payment', 'error');
+      } finally {
+        submit.disabled = false;
       }
     }
   });
