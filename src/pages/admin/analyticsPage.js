@@ -27,6 +27,7 @@ let allLaundryOrders = [];
 
 let activeExpenseTab = 'payroll'; // 'payroll' | 'bills' | 'all'
 let currentDateFilter = null; // null for Month/Year, or 'YYYY-MM-DD'
+let dateRangeFilter = null;   // { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD' } or null
 
 function getRecordDateStr(obj) {
   if (!obj) return '';
@@ -92,6 +93,19 @@ export function renderAnalyticsPage(container) {
           <button type="button" class="btn btn-sm btn-ghost" id="btn-clear-date" style="display:none; padding:3px 7px; font-size:0.75rem; color:var(--clr-danger); border:1px solid rgba(239,68,68,0.25); border-radius:4px" title="Clear Date Filter (Switch to Monthly)">✕</button>
         </div>
 
+        <!-- Date Range Filter (From → To) -->
+        <div class="flex gap-1 items-center" id="analytics-range-group" style="background:var(--clr-surface); border:1.5px solid var(--clr-border); border-radius:var(--radius); padding:3px 8px; flex-wrap:wrap; margin-left:8px">
+          <button type="button" class="btn btn-sm btn-ghost analytics-quick-btn" id="btn-range-last7" style="padding:4px 10px; font-size:0.78rem; font-weight:600; border-radius:6px" title="Last 7 Days">Last 7 Days</button>
+          <button type="button" class="btn btn-sm btn-ghost analytics-quick-btn" id="btn-range-last30" style="padding:4px 10px; font-size:0.78rem; font-weight:600; border-radius:6px" title="Last 30 Days">Last 30 Days</button>
+          <div style="width:1px; height:18px; background:var(--clr-border); margin:0 6px"></div>
+          <span style="color:var(--clr-text-muted); font-size:0.72rem; display:inline-flex; align-items:center; gap:4px">${icon('calendar', { size: 14 })} From</span>
+          <input type="date" id="analytics-range-from" style="border:none; background:transparent; padding:4px 6px; font-size:0.82rem; color:var(--clr-text); font-family:var(--font); outline:none; cursor:pointer" />
+          <span style="color:var(--clr-text-muted); font-size:0.72rem; margin:0 4px">to</span>
+          <input type="date" id="analytics-range-to" style="border:none; background:transparent; padding:4px 6px; font-size:0.82rem; color:var(--clr-text); font-family:var(--font); outline:none; cursor:pointer" />
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-apply-range" style="padding:3px 9px; font-size:0.78rem; font-weight:700; border-radius:6px">Apply</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-clear-range" style="display:none; padding:3px 7px; font-size:0.75rem; color:var(--clr-danger); border:1px solid rgba(239,68,68,0.25); border-radius:4px" title="Clear Range Filter (Switch to Monthly)">✕</button>
+        </div>
+
         <!-- Month & Year Controls -->
         <div class="flex gap-2 items-center" id="analytics-month-year-group">
           <select class="form-control" id="analytics-month" style="width:150px">
@@ -120,6 +134,17 @@ export function renderAnalyticsPage(container) {
           <span id="analytics-active-date-text" style="font-size:0.88rem; font-weight:700; color:var(--clr-text)"></span>
         </div>
         <button type="button" class="btn btn-sm btn-ghost" id="btn-banner-reset-date" style="padding:4px 12px; font-size:0.78rem; font-weight:600; border:1px solid var(--clr-border);">
+          Switch to Monthly / Year View
+        </button>
+      </div>
+
+      <!-- Active Date Range Filter Banner -->
+      <div id="analytics-active-range-banner" style="display:none; margin-bottom:18px; background:linear-gradient(135deg, rgba(16,185,129,0.08), rgba(34,197,94,0.05)); border:1.5px solid rgba(16,185,129,0.25); border-radius:var(--radius); padding:10px 16px; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <div style="display:inline-flex; align-items:center; gap:8px">
+          <span style="color:var(--clr-success); display:inline-flex; align-items:center">${icon('calendar', { size: 18 })}</span>
+          <span id="analytics-active-range-text" style="font-size:0.88rem; font-weight:700; color:var(--clr-text)"></span>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-banner-reset-range" style="padding:4px 12px; font-size:0.78rem; font-weight:600; border:1px solid var(--clr-border);">
           Switch to Monthly / Year View
         </button>
       </div>
@@ -367,8 +392,19 @@ export function renderAnalyticsPage(container) {
   });
 
   // Quick buttons: Today & Yesterday
+  function clearDateMode() {
+    currentDateFilter = null;
+    dateRangeFilter = null;
+    if (datePicker) datePicker.value = '';
+    const rangeFrom = document.getElementById('analytics-range-from');
+    const rangeTo = document.getElementById('analytics-range-to');
+    if (rangeFrom) rangeFrom.value = '';
+    if (rangeTo)   rangeTo.value   = '';
+  }
+
   document.getElementById('btn-filter-today')?.addEventListener('click', () => {
     const todayStr = toDateStr(new Date());
+    clearDateMode();
     currentDateFilter = todayStr;
     if (datePicker) datePicker.value = todayStr;
     updateFilterControls();
@@ -379,6 +415,7 @@ export function renderAnalyticsPage(container) {
     const yest = new Date();
     yest.setDate(yest.getDate() - 1);
     const yestStr = toDateStr(yest);
+    clearDateMode();
     currentDateFilter = yestStr;
     if (datePicker) datePicker.value = yestStr;
     updateFilterControls();
@@ -387,10 +424,9 @@ export function renderAnalyticsPage(container) {
 
   // Date picker input
   const handleDateChange = () => {
+    clearDateMode();
     if (datePicker && datePicker.value) {
       currentDateFilter = datePicker.value;
-    } else {
-      currentDateFilter = null;
     }
     updateFilterControls();
     refreshData();
@@ -400,13 +436,89 @@ export function renderAnalyticsPage(container) {
 
   // Clear date button
   document.getElementById('btn-clear-date')?.addEventListener('click', () => {
-    currentDateFilter = null;
-    if (datePicker) datePicker.value = '';
+    clearDateMode();
     updateFilterControls();
     refreshData();
   });
 
-  // Banner reset button
+  // ── Date Range Controls ──
+  const rangeGroup   = document.getElementById('analytics-range-group');
+  const rangeFrom    = document.getElementById('analytics-range-from');
+  const rangeTo      = document.getElementById('analytics-range-to');
+  const btnApplyRng  = document.getElementById('btn-apply-range');
+  const btnClearRng  = document.getElementById('btn-clear-range');
+  const btnLast7     = document.getElementById('btn-range-last7');
+  const btnLast30    = document.getElementById('btn-range-last30');
+
+  function setRange(fromStr, toStr, apply = true) {
+    if (rangeFrom) rangeFrom.value = fromStr;
+    if (rangeTo)   rangeTo.value   = toStr;
+    dateRangeFilter = { from: fromStr, to: toStr };
+    currentDateFilter = null;
+    if (datePicker) datePicker.value = '';
+    if (apply) {
+      updateFilterControls();
+      refreshData();
+    }
+  }
+
+  // Last 7 Days preset
+  btnLast7?.addEventListener('click', () => {
+    const today = new Date();
+    const from = new Date(today);
+    from.setDate(today.getDate() - 6);
+    setRange(toDateStr(from), toDateStr(today));
+  });
+
+  // Last 30 Days preset
+  btnLast30?.addEventListener('click', () => {
+    const today = new Date();
+    const from = new Date(today);
+    from.setDate(today.getDate() - 29);
+    setRange(toDateStr(from), toDateStr(today));
+  });
+
+  // Apply range from the manual inputs
+  btnApplyRng?.addEventListener('click', () => {
+    const f = rangeFrom ? rangeFrom.value : '';
+    const t = rangeTo ? rangeTo.value : '';
+    if (!f || !t) {
+      showToast('Please select both From and To dates.', 'error');
+      return;
+    }
+    if (f > t) {
+      showToast('From date cannot be after To date.', 'error');
+      return;
+    }
+    setRange(f, t);
+  });
+
+  // Auto-apply when both inputs are filled
+  [rangeFrom, rangeTo].forEach(el => {
+    el?.addEventListener('change', () => {
+      if (rangeFrom?.value && rangeTo?.value) setRange(rangeFrom.value, rangeTo.value);
+    });
+  });
+
+  // Clear range button
+  btnClearRng?.addEventListener('click', () => {
+    dateRangeFilter = null;
+    if (rangeFrom) rangeFrom.value = '';
+    if (rangeTo)   rangeTo.value   = '';
+    updateFilterControls();
+    refreshData();
+  });
+
+  // Banner reset button (range)
+  document.getElementById('btn-banner-reset-range')?.addEventListener('click', () => {
+    dateRangeFilter = null;
+    if (rangeFrom) rangeFrom.value = '';
+    if (rangeTo)   rangeTo.value   = '';
+    updateFilterControls();
+    refreshData();
+  });
+
+  // Banner reset button (date)
   document.getElementById('btn-banner-reset-date')?.addEventListener('click', () => {
     currentDateFilter = null;
     if (datePicker) datePicker.value = '';
@@ -437,7 +549,22 @@ function updateFilterControls() {
   const banner = document.getElementById('analytics-active-date-banner');
   const bannerText = document.getElementById('analytics-active-date-text');
 
-  // Active state on quick buttons
+  // Range controls
+  const rangeGroup = document.getElementById('analytics-range-group');
+  const rangeFrom = document.getElementById('analytics-range-from');
+  const rangeTo = document.getElementById('analytics-range-to');
+  const btnApplyRng = document.getElementById('btn-apply-range');
+  const btnClearRng = document.getElementById('btn-clear-range');
+  const btnLast7 = document.getElementById('btn-range-last7');
+  const btnLast30 = document.getElementById('btn-range-last30');
+  const rangeBanner = document.getElementById('analytics-active-range-banner');
+  const rangeBannerText = document.getElementById('analytics-active-range-text');
+  const yearSelect = document.getElementById('analytics-year');
+  const monthSelect = document.getElementById('analytics-month');
+
+  const hasRange = Boolean(dateRangeFilter);
+
+  // Active state on quick buttons (today / yesterday)
   if (btnToday) {
     const isToday = currentDateFilter === todayStr;
     btnToday.style.background = isToday ? 'var(--clr-primary)' : '';
@@ -449,7 +576,41 @@ function updateFilterControls() {
     btnYesterday.style.color = isYest ? '#ffffff' : '';
   }
 
-  // Toggle clear button and banner
+  // Range preset buttons active state
+  if (hasRange) {
+    const rf = dateRangeFilter.from;
+    const rt = dateRangeFilter.to;
+    if (btnLast7) {
+      const t = new Date();
+      const f = new Date(t); f.setDate(t.getDate() - 6);
+      const isLast7 = rf === toDateStr(f) && rt === toDateStr(t);
+      btnLast7.style.background = isLast7 ? 'var(--clr-primary)' : '';
+      btnLast7.style.color = isLast7 ? '#ffffff' : '';
+    }
+    if (btnLast30) {
+      const t = new Date();
+      const f = new Date(t); f.setDate(t.getDate() - 29);
+      const isLast30 = rf === toDateStr(f) && rt === toDateStr(t);
+      btnLast30.style.background = isLast30 ? 'var(--clr-primary)' : '';
+      btnLast30.style.color = isLast30 ? '#ffffff' : '';
+    }
+  } else {
+    if (btnLast7) { btnLast7.style.background = ''; btnLast7.style.color = ''; }
+    if (btnLast30) { btnLast30.style.background = ''; btnLast30.style.color = ''; }
+  }
+
+  // Toggle range group / apply / clear
+  if (rangeGroup) rangeGroup.style.display = hasRange ? 'flex' : 'flex';
+  // Always keep range inputs visible so user can set a new range; clear only hides when inactive
+  if (btnClearRng) btnClearRng.style.display = hasRange ? 'inline-flex' : 'none';
+  if (btnApplyRng) btnApplyRng.style.display = hasRange ? 'inline-flex' : 'inline-flex';
+
+  // When a range is active, disable month/year selectors (range takes precedence)
+  const yearDisabled = hasRange || currentDateFilter !== null;
+  if (yearSelect) yearSelect.disabled = yearDisabled;
+  if (monthSelect) monthSelect.disabled = yearDisabled;
+
+  // Single-date clear button + banner
   if (currentDateFilter) {
     if (btnClearDate) btnClearDate.style.display = 'inline-flex';
     if (banner && bannerText) {
@@ -464,6 +625,16 @@ function updateFilterControls() {
   } else {
     if (btnClearDate) btnClearDate.style.display = 'none';
     if (banner) banner.style.display = 'none';
+  }
+
+  // Date range banner
+  if (hasRange && rangeBanner && rangeBannerText) {
+    const f = new Date(dateRangeFilter.from);
+    const t = new Date(dateRangeFilter.to);
+    rangeBanner.style.display = 'flex';
+    rangeBannerText.innerHTML = `Date Range: <strong style="color:var(--clr-success)">${formatDate(f, true)} → ${formatDate(t, true)}</strong>`;
+  } else if (rangeBanner) {
+    rangeBanner.style.display = 'none';
   }
 }
 
@@ -722,7 +893,76 @@ function refreshData() {
   let occupiedRoomsCount = 0;
   let targetDateLabel = '';
 
-  if (currentDateFilter) {
+  if (dateRangeFilter) {
+    const rangeFrom = dateRangeFilter.from;
+    const rangeTo = dateRangeFilter.to;
+    const fObj = new Date(rangeFrom + 'T00:00:00');
+    const tObj = new Date(rangeTo + 'T00:00:00');
+    tObj.setHours(23, 59, 59, 999);
+    targetDateLabel = `${formatDate(fObj, true)} → ${formatDate(tObj, true)}`;
+
+    // Bookings checking in within the range -> room revenue for the period
+    const checkInRangeBookings = allBookings.filter(b => {
+      if (b.status !== 'active') return false;
+      const { ciStr } = getBookingCiCoStr(b);
+      return ciStr && ciStr >= rangeFrom && ciStr <= rangeTo;
+    });
+
+    // In-house bookings overlapping the range at any point (for occupancy)
+    const activeInHouseBookings = allBookings.filter(b => {
+      if (b.status !== 'active') return false;
+      const { ciStr, coStr } = getBookingCiCoStr(b);
+      return ciStr && coStr && ciStr <= rangeTo && coStr >= rangeFrom;
+    });
+
+    const occupiedRooms = new Set();
+    activeInHouseBookings.forEach(b => {
+      if (b.roomNumber) occupiedRooms.add(String(b.roomNumber));
+    });
+
+    checkInBookingsCount = checkInRangeBookings.length;
+    occupiedRoomsCount = occupiedRooms.size;
+
+    const rangeRoomIncome = checkInRangeBookings.reduce((s, b) => s + Number(b.fullPrice || 0), 0);
+    periodLaundryList = allLaundryOrders.filter(o => {
+      if (o.paymentStatus !== 'paid') return false;
+      const ds = getRecordDateStr(o);
+      return Boolean(ds && ds >= rangeFrom && ds <= rangeTo);
+    });
+    const rangeLaundryIncome = periodLaundryList.reduce((s, o) => s + Number(o.price || 0), 0);
+
+    periodRoomIncome = rangeRoomIncome;
+    periodLaundryIncome = rangeLaundryIncome;
+    periodIncome = rangeRoomIncome + rangeLaundryIncome;
+
+    // Period bookings for listing: bookings active or checking in during the range
+    periodBookings = activeInHouseBookings.length > 0 ? activeInHouseBookings : checkInRangeBookings;
+
+    // Utility bills within range
+    periodBillsList = allUtilityBills.filter(b => {
+      const ds = getRecordDateStr(b);
+      return Boolean(ds && ds >= rangeFrom && ds <= rangeTo);
+    });
+    periodBills = periodBillsList.reduce((s, b) => s + Number(b.amount || 0), 0);
+
+    // Salary payments within range
+    periodSalariesList = allSalaryPayments.filter(p => {
+      const ds = getRecordDateStr(p);
+      return Boolean(ds && ds >= rangeFrom && ds <= rangeTo);
+    });
+    periodSalaries = periodSalariesList.reduce((s, p) => s + Number(p.totalPaid || p.amount || 0), 0);
+
+    // Commissions paid within range
+    periodCommissionsList = allCommissions.filter(c => {
+      if (c.status !== 'paid') return false;
+      const ds = getRecordDateStr(c);
+      return Boolean(ds && ds >= rangeFrom && ds <= rangeTo);
+    });
+    periodCommissions = periodCommissionsList.reduce((s, c) => s + Number(c.amount || 0), 0);
+
+    periodExpenses = periodBills + periodSalaries + periodCommissions;
+    periodProfit = periodIncome - periodExpenses;
+  } else if (currentDateFilter) {
     const targetDate = currentDateFilter;
     const [tY, tM, tD] = targetDate.split('-').map(Number);
     const dateObj = new Date(tY, tM - 1, tD);
@@ -875,6 +1115,7 @@ function refreshData() {
     year,
     monthFilter,
     currentDateFilter,
+    dateRangeFilter,
     checkInBookingsCount,
     occupiedRoomsCount,
     targetDateLabel
@@ -929,6 +1170,7 @@ function updateFinancialCards({
   year,
   monthFilter,
   currentDateFilter,
+  dateRangeFilter,
   checkInBookingsCount = 0,
   occupiedRoomsCount = 0,
   targetDateLabel = ''
@@ -942,7 +1184,15 @@ function updateFinancialCards({
   const lblProfit = document.getElementById('label-fin-profit');
   const badgeIncome = document.getElementById('badge-fin-income');
 
-  if (currentDateFilter) {
+  if (dateRangeFilter) {
+    const f = new Date(dateRangeFilter.from);
+    const t = new Date(dateRangeFilter.to);
+    const rangeTag = ` (${formatDate(f, true)} → ${formatDate(t, true)})`;
+    if (lblIncome) lblIncome.textContent = `Total Income${rangeTag}`;
+    if (lblExpenses) lblExpenses.textContent = `Total Expenses${rangeTag}`;
+    if (lblProfit) lblProfit.textContent = `Net Profit${rangeTag}`;
+    if (badgeIncome) badgeIncome.textContent = 'Range Inflow';
+  } else if (currentDateFilter) {
     const todayStr = toDateStr(new Date());
     const yest = new Date();
     yest.setDate(yest.getDate() - 1);
@@ -967,7 +1217,7 @@ function updateFinancialCards({
   const incSub = document.getElementById('fin-income-sub');
   if (incEl) incEl.textContent = formatCurrency(income);
   if (incSub) {
-    if (currentDateFilter) {
+    if (dateRangeFilter || currentDateFilter) {
       incSub.textContent = `Rooms: ${formatCurrency(roomIncome)} (${checkInBookingsCount} check-in) · Laundry: ${formatCurrency(laundryIncome)} (${laundryCount} orders)`;
     } else {
       incSub.textContent = `Rooms: ${formatCurrency(roomIncome)} (${bookingsCount} bks) · Laundry: ${formatCurrency(laundryIncome)} (${laundryCount} orders)`;
@@ -979,7 +1229,7 @@ function updateFinancialCards({
   const expSub = document.getElementById('fin-expenses-sub');
   if (expEl) expEl.textContent = formatCurrency(expenses);
   if (expSub) {
-    if (currentDateFilter) {
+    if (dateRangeFilter || currentDateFilter) {
       expSub.textContent = `Bills: ${formatCurrency(bills)} · Salaries: ${formatCurrency(salaries)} · Comms: ${formatCurrency(commissions || 0)}`;
     } else {
       expSub.textContent = `Bills: ${formatCurrency(bills)} · Salaries: ${formatCurrency(salaries)}`;
@@ -2050,12 +2300,13 @@ function renderRecentSummary(bookings) {
 // ─── PDF / Print Report ──────────────────────────────────────────────────────
 
 /** Called from the print window's dropdowns via window.opener.generateReport(year, monthFilter, singleDate) */
-function generateReport(year, monthFilter, singleDate = null) {
+function generateReport(year, monthFilter, singleDate = null, dateRange = null) {
   year        = parseInt(year);
   monthFilter = String(monthFilter);
   const isSingleDate = Boolean(singleDate);
-  const isAllMonths  = !isSingleDate && monthFilter === 'all';
-  const monthIdx     = (!isSingleDate && !isAllMonths) ? parseInt(monthFilter) : null;
+  const isDateRange  = Boolean(dateRange && dateRange.from && dateRange.to);
+  const isAllMonths  = !isSingleDate && !isDateRange && monthFilter === 'all';
+  const monthIdx     = (!isSingleDate && !isDateRange && !isAllMonths) ? parseInt(monthFilter) : null;
 
   let periodLabel = '';
   if (isSingleDate) {
@@ -2069,6 +2320,10 @@ function generateReport(year, monthFilter, singleDate = null) {
     if (singleDate === todayStr) tag = 'Today — ';
     else if (singleDate === yestStr) tag = 'Yesterday — ';
     periodLabel = `Daily Report: ${tag}${formatDate(sDateObj, true)}`;
+  } else if (isDateRange) {
+    const [rfy, rfm, rfd] = dateRange.from.split('-').map(Number);
+    const [rty, rtm, rtd] = dateRange.to.split('-').map(Number);
+    periodLabel = `Date Range: ${formatDate(new Date(rfy, rfm - 1, rfd), true)} → ${formatDate(new Date(rty, rtm - 1, rtd), true)}`;
   } else if (isAllMonths) {
     periodLabel = `Full Year ${year}`;
   } else {
@@ -2128,7 +2383,13 @@ function generateReport(year, monthFilter, singleDate = null) {
     return isAllMonths ? true : m === monthIdx;
   }
 
-  const books = isSingleDate
+  const books = isDateRange
+    ? allBookings.filter(b => {
+        if (b.status !== 'active') return false;
+        const { ciStr, coStr } = getBookingCiCoStr(b);
+        return ciStr && coStr && ciStr <= dateRange.to && coStr >= dateRange.from;
+      })
+    : isSingleDate
     ? allBookings.filter(b => {
         if (b.status !== 'active') return false;
         const { ciStr, coStr } = getBookingCiCoStr(b);
@@ -2139,24 +2400,52 @@ function generateReport(year, monthFilter, singleDate = null) {
         return ci.getMonth() === monthIdx;
       }));
 
-  const bills = isSingleDate
+  const bills = isDateRange
+    ? allUtilityBills.filter(b => {
+        const ds = getRecordDateStr(b);
+        return Boolean(ds && ds >= dateRange.from && ds <= dateRange.to);
+      })
+    : isSingleDate
     ? allUtilityBills.filter(b => getRecordDateStr(b) === singleDate)
     : (isAllMonths ? yearBills : yearBills.filter(inMonth));
 
-  const sals = isSingleDate
+  const sals = isDateRange
+    ? allSalaryPayments.filter(p => {
+        const ds = getRecordDateStr(p);
+        return Boolean(ds && ds >= dateRange.from && ds <= dateRange.to);
+      })
+    : isSingleDate
     ? allSalaryPayments.filter(p => getRecordDateStr(p) === singleDate)
     : (isAllMonths ? yearSalaries : yearSalaries.filter(salaryInMonth));
 
-  const comms = isSingleDate
+  const comms = isDateRange
+    ? allCommissions.filter(c => {
+        if (c.status !== 'paid') return false;
+        const ds = getRecordDateStr(c);
+        return Boolean(ds && ds >= dateRange.from && ds <= dateRange.to);
+      })
+    : isSingleDate
     ? allCommissions.filter(c => c.status === 'paid' && getRecordDateStr(c) === singleDate)
     : (isAllMonths ? yearCommissions : yearCommissions.filter(inMonth));
 
-  const laundries = isSingleDate
+  const laundries = isDateRange
+    ? allLaundryOrders.filter(o => {
+        if (o.paymentStatus !== 'paid') return false;
+        const ds = getRecordDateStr(o);
+        return Boolean(ds && ds >= dateRange.from && ds <= dateRange.to);
+      })
+    : isSingleDate
     ? allLaundryOrders.filter(o => o.paymentStatus === 'paid' && getRecordDateStr(o) === singleDate)
     : (isAllMonths ? yearLaundry : yearLaundry.filter(inMonth));
 
   // ── Period totals ─────────────────────────────────────────────────────────────
-  const totalRoomIncome = isSingleDate
+  const totalRoomIncome = isDateRange
+    ? allBookings.filter(b => {
+        if (b.status !== 'active') return false;
+        const { ciStr } = getBookingCiCoStr(b);
+        return ciStr && ciStr >= dateRange.from && ciStr <= dateRange.to;
+      }).reduce((s, b) => s + Number(b.fullPrice || 0), 0)
+    : isSingleDate
     ? books.filter(b => {
         const { ciStr } = getBookingCiCoStr(b);
         return ciStr === singleDate;
@@ -2565,7 +2854,7 @@ function downloadFinancialPDF() {
     return `<option value="${y}">${y}</option>`;
   }).join('');
 
-  const { html: reportHtml, periodLabel, generatedAt } = generateReport(initYear, initMonthFilter, currentDateFilter);
+  const { html: reportHtml, periodLabel, generatedAt } = generateReport(initYear, initMonthFilter, currentDateFilter, dateRangeFilter);
 
   printWin.document.write(`<!DOCTYPE html>
 <html lang="en">
@@ -2770,13 +3059,15 @@ function downloadFinancialPDF() {
     document.getElementById('rpt-month').value = '${initMonthFilter}';
     document.getElementById('rpt-year').value  = '${initYear}';
 
+    const printDateRange = ${JSON.stringify(dateRangeFilter)};
+
     function reloadReport() {
       const y = document.getElementById('rpt-year').value;
       const m = document.getElementById('rpt-month').value;
 
       // Call back into the main window's generateReport function
       try {
-        const result = window.opener._hotelGenerateReport(y, m);
+        const result = window.opener._hotelGenerateReport(y, m, null, printDateRange);
         document.getElementById('report-body').innerHTML = result.html;
         document.title = 'Financial Report — ' + result.periodLabel;
         const fp = document.getElementById('footer-period');
@@ -2800,6 +3091,7 @@ function downloadFinancialPDF() {
 
 export function destroyAnalyticsPage() {
   currentDateFilter = null;
+  dateRangeFilter = null;
   if (unsubBookings) { unsubBookings(); unsubBookings = null; }
   if (unsubBills) { unsubBills(); unsubBills = null; }
   if (unsubSalaries) { unsubSalaries(); unsubSalaries = null; }

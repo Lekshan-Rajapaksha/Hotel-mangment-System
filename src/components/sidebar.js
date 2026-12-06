@@ -14,12 +14,14 @@ export function renderSidebar(role, currentPage, onNavigate, userName) {
   const isAdmin = role === 'admin';
   const initials = (userName || 'U').split(' ').map(w => w[0]).join('').toUpperCase().slice(0,2);
   const isCollapsed = localStorage.getItem(COLLAPSED_KEY) === 'true';
+  const cashierLink = { id: 'cashier', icon: icon('credit-card'), label: 'Cashier' };
 
   const adminLinks = [
     { id: 'calendar',      icon: icon('calendar'),      label: 'Room Calendar' },
     { id: 'roomsummary',  icon: icon('bed'),           label: 'Room Summary' },
     { id: 'analytics',    icon: icon('analytics'),     label: 'Analytics' },
     { id: 'bills',        icon: icon('receipt'),       label: 'All Bills' },
+    cashierLink,
     { id: 'laundry',      icon: icon('laundry'),       label: 'Laundry' },
     { id: 'utility',      icon: icon('zap'),           label: 'Utility' },
     { id: 'employees',    icon: icon('users'),         label: 'Employees' },
@@ -30,6 +32,7 @@ export function renderSidebar(role, currentPage, onNavigate, userName) {
   const receptionLinks = [
     { id: 'calendar',     icon: icon('calendar'),      label: 'Room Calendar' },
     { id: 'bookings',     icon: icon('ticket'),        label: 'My Bookings' },
+    cashierLink,
     { id: 'laundry',      icon: icon('laundry'),       label: 'Laundry' },
     { id: 'pricing',      icon: icon('tag'),           label: 'Price Log' },
     { id: 'utilitybills', icon: icon('zap'),           label: 'Bills' },

@@ -1,19 +1,15 @@
-import { collection, addDoc, onSnapshot, query, orderBy, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase.js';
+
+import { deleteCashierLinkedExpense, recordCashierLinkedExpense } from './cashierService.js';
 
 const COLLECTION_NAME = 'utilityBills';
 
 export async function addUtilityBill(billData) {
-  try {
-    const docRef = await addDoc(collection(db, COLLECTION_NAME), {
-      ...billData,
-      createdAt: serverTimestamp()
-    });
-    return docRef.id;
-  } catch (error) {
-    console.error('Error adding utility bill: ', error);
-    throw error;
-  }
+  const detail = billData.description ? ` · ${billData.description}` : '';
+  return recordCashierLinkedExpense(
+    COLLECTION_NAME, billData, 'amount', `Utility bill · ${billData.type}${detail}`
+  );
 }
 
 export function subscribeUtilityBills(callback) {
@@ -31,10 +27,5 @@ export function subscribeUtilityBills(callback) {
 }
 
 export async function deleteUtilityBill(billId) {
-  try {
-    await deleteDoc(doc(db, COLLECTION_NAME, billId));
-  } catch (error) {
-    console.error('Error deleting utility bill: ', error);
-    throw error;
-  }
+  return deleteCashierLinkedExpense(COLLECTION_NAME, billId);
 }

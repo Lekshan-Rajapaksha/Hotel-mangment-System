@@ -1,11 +1,42 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function linkedExpensePath(sourceCollection, sourceId) {
+      let entryId = sourceCollection + '_' + sourceId;
+      return /databases/$(database)/documents/cashierEntries/$(entryId);
+    }
 
-    // Users collection: each user can only read/write their own profile
+    function matchesLinkedExpense(sourceCollection, sourceId, amountCents) {
+      let expense = getAfter(linkedExpensePath(sourceCollection, sourceId)).data;
+      return expense.sourceCollection == sourceCollection
+        && expense.sourceId == sourceId
+        && expense.amountCents == amountCents
+        && expense.createdAt == request.time;
+    }
+
+    function validPaidSource(sourceCollection, sourceId, amount, allowZero) {
+      let cents = request.resource.data.cashierAmountCents;
+      return request.resource.data.createdAt == request.time
+        && cents is int
+        && amount == cents / 100.0
+        && ((allowZero && cents == 0) || (cents > 0 && matchesLinkedExpense(sourceCollection, sourceId, cents)));
+    }
+
+    function removesLinkedExpense(sourceCollection, sourceId) {
+      return resource.data.get('cashierAmountCents', 0) == 0
+        || !existsAfter(linkedExpensePath(sourceCollection, sourceId));
+    }
+
+    // Users manage their own profile. Staff roles are assigned outside the client.
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.role == 'receptionist';
+      allow update: if request.auth != null && request.auth.uid == userId
+        && (
+          request.resource.data.get('role', null) == resource.data.get('role', null)
+          || (resource.data.get('role', null) == null && request.resource.data.role == 'receptionist')
+        );
     }
 
     // Bookings: authenticated users can read all; write/delete requires auth
@@ -46,9 +77,15 @@ service cloud.firestore {
       allow update: if request.auth != null;
       allow delete: if request.auth != null;
     }
-    // Utility Bills: authenticated users can read and write
     match /utilityBills/{billId} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && validPaidSource('utilityBills', billId, request.resource.data.amount, true);
+      allow update: if request.auth != null
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['cashierAmountCents'])
+        && (resource.data.get('cashierAmountCents', -1) < 0
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['amount']));
+      allow delete: if request.auth != null && removesLinkedExpense('utilityBills', billId);
     }
 
     // Employees: authenticated users can read and write
@@ -61,9 +98,15 @@ service cloud.firestore {
       allow read, write: if request.auth != null;
     }
 
-    // Employee Salary Payments: authenticated users can read and write
     match /employeeSalaryPayments/{paymentId} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && validPaidSource('employeeSalaryPayments', paymentId, request.resource.data.totalPaid, false);
+      allow update: if request.auth != null
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['cashierAmountCents'])
+        && (resource.data.get('cashierAmountCents', -1) < 0
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['totalPaid']));
+      allow delete: if request.auth != null && removesLinkedExpense('employeeSalaryPayments', paymentId);
     }
 
     // Commissions: authenticated users can read and write
@@ -80,6 +123,81 @@ service cloud.firestore {
         && request.resource.data.status == 'pending';
       allow update: if request.auth != null;
       allow delete: if request.auth != null;
+    }
+
+    match /cashierEntries/{entryId} {
+      function isCashierAdmin() {
+        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) == 'admin';
+      }
+
+      function isCashierToday() {
+        // The hotel day starts at midnight in Sri Lanka (UTC+05:30).
+        let offset = duration.value(330, 'm');
+        let start = (request.time + offset).date() - offset;
+        return resource.data.createdAt >= start
+          && resource.data.createdAt < start + duration.value(1, 'd');
+      }
+
+      function matchesActiveBooking(entry) {
+        let booking = get(/databases/$(database)/documents/bookings/$(entry.bookingId)).data;
+        return booking.status == 'active'
+          && entry.guestName == booking.guestName
+          && entry.roomNumber == booking.roomNumber;
+      }
+
+      function paidSourcePath(entry) {
+        return /databases/$(database)/documents/$(entry.sourceCollection)/$(entry.sourceId);
+      }
+
+      function isLinkedExpense(entry) {
+        return entry.type == 'expense'
+          && entry.sourceCollection in ['utilityBills', 'employeeSalaryPayments']
+          && entry.sourceId is string
+          && entryId == entry.sourceCollection + '_' + entry.sourceId;
+      }
+
+      function matchesNewPaidSource(entry) {
+        let source = paidSourcePath(entry);
+        return !exists(source)
+          && getAfter(source).data.createdAt == request.time
+          && getAfter(source).data.cashierAmountCents == entry.amountCents;
+      }
+
+      allow read: if request.auth != null && (isCashierToday() || isCashierAdmin());
+      allow create: if request.auth != null
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.amountCents is int
+        && request.resource.data.amountCents > 0
+        && request.resource.data.amountCents <= 9007199254740991
+        && (
+          (request.resource.data.type == 'payment'
+            && request.resource.data.keys().hasOnly([
+              'type', 'method', 'amountCents', 'createdBy', 'createdAt',
+              'bookingId', 'guestName', 'roomNumber'
+            ])
+            && request.resource.data.method in ['cash', 'card']
+            && request.resource.data.bookingId is string
+            && matchesActiveBooking(request.resource.data))
+          ||
+          (request.resource.data.type == 'expense'
+            && request.resource.data.keys().hasOnly([
+              'type', 'method', 'amountCents', 'createdBy', 'createdAt', 'description',
+              'sourceCollection', 'sourceId'
+            ])
+            && request.resource.data.method == 'cash'
+            && request.resource.data.description is string
+            && request.resource.data.description.size() > 0
+            && request.resource.data.description.size() <= 300
+            && (
+              !request.resource.data.keys().hasAny(['sourceCollection', 'sourceId'])
+              || (isLinkedExpense(request.resource.data) && matchesNewPaidSource(request.resource.data))
+            ))
+        );
+      allow delete: if request.auth != null
+        && isLinkedExpense(resource.data)
+        && exists(paidSourcePath(resource.data))
+        && !existsAfter(paidSourcePath(resource.data));
     }
 
     // Laundry Orders: authenticated users can read and write

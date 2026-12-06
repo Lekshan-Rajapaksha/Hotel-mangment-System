@@ -4488,3 +4488,83 @@ details[open] .notif-expand-hint { transform: rotate(180deg); }
     overflow: hidden;
   }
 }
+
+/* --- Cashier --- */
+.cashier-content {
+  display: grid;
+  gap: 20px;
+  padding: 0 clamp(12px, 3vw, 32px) 32px;
+}
+
+.cashier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 16px;
+}
+
+.cashier-form {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.cashier-form .btn {
+  justify-self: start;
+}
+
+.cashier-content h2 {
+  font-size: 1rem;
+}
+
+.cashier-report-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.cashier-report-header > div:first-child {
+  flex: 1 0 200px;
+}
+
+.cashier-report [hidden] {
+  display: none;
+}
+
+.cashier-report p {
+  color: var(--clr-text-muted);
+}
+
+#cashier-status:empty {
+  display: none;
+}
+
+.cashier-report-totals {
+  margin-top: 16px;
+}
+
+.cashier-report-totals .stat-card-value {
+  font-size: clamp(1.15rem, 2vw, 1.6rem);
+  overflow-wrap: anywhere;
+}
+
+.cashier-report-table {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+.cashier-report-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cashier-report-table :is(th, td) {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--clr-border);
+}
+
+.cashier-report-table :is(th, td):last-child {
+  text-align: right;
+  white-space: nowrap;
+}

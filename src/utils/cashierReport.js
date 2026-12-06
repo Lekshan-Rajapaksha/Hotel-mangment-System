@@ -1,0 +1,91 @@
+const HOTEL_TIME_ZONE = 'Asia/Colombo';
+const HOTEL_OFFSET = '+05:30';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const hotelDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: HOTEL_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+const transactionTime = new Intl.DateTimeFormat('en-LK', {
+  timeZone: HOTEL_TIME_ZONE,
+  dateStyle: 'medium',
+  timeStyle: 'short'
+});
+
+export function getCashierDate(now = new Date()) {
+  const parts = Object.fromEntries(hotelDate.formatToParts(now).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function getCashierRange(period, date) {
+  const day = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) return null;
+
+  const startDay = new Date(day);
+  const endDay = new Date(day);
+  if (period === 'weekly') {
+    startDay.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+    endDay.setTime(startDay.getTime() + 7 * DAY_MS);
+  } else if (period === 'monthly') {
+    startDay.setUTCDate(1);
+    endDay.setUTCMonth(day.getUTCMonth() + 1, 1);
+  } else {
+    endDay.setTime(day.getTime() + DAY_MS);
+  }
+
+  const startDate = startDay.toISOString().slice(0, 10);
+  const endDate = new Date(endDay.getTime() - DAY_MS).toISOString().slice(0, 10);
+  return {
+    start: new Date(`${startDate}T00:00:00${HOTEL_OFFSET}`),
+    end: new Date(`${endDay.toISOString().slice(0, 10)}T00:00:00${HOTEL_OFFSET}`),
+    startDate,
+    endDate
+  };
+}
+
+export function summarizeCashierEntries(entries) {
+  const totals = { cashPayments: 0, cardPayments: 0, expenses: 0 };
+  for (const entry of entries) {
+    if (entry.type === 'expense') totals.expenses += entry.amountCents;
+    else if (entry.method === 'cash') totals.cashPayments += entry.amountCents;
+    else totals.cardPayments += entry.amountCents;
+  }
+  return { ...totals, cashBalance: totals.cashPayments - totals.expenses };
+}
+
+export function getCashierTransactionFields(entry) {
+  const expenseTypes = { employeeSalaryPayments: 'Employee payment', utilityBills: 'Utility payment' };
+  return [
+    transactionTime.format(entry.createdAt.toDate()),
+    entry.type === 'expense' ? (expenseTypes[entry.sourceCollection] ?? 'Bill payment') : 'Customer payment',
+    entry.method === 'card' ? 'Card' : 'Cash',
+    entry.guestName ?? '',
+    entry.roomNumber ?? '',
+    entry.description ?? ''
+  ];
+}
+
+export function buildCashierCsv(entries, totals) {
+  const rows = [
+    ['Date and time (Sri Lanka)', 'Type', 'Method', 'Customer', 'Room', 'Description', 'Amount (LKR)'],
+    ...entries.map(entry => [
+      ...getCashierTransactionFields(entry),
+      (entry.type === 'expense' ? -entry.amountCents : entry.amountCents) / 100
+    ]),
+    [],
+    ['Cash payments', '', '', '', '', '', totals.cashPayments / 100],
+    ['Card payments', '', '', '', '', '', totals.cardPayments / 100],
+    ['Cash expenses', '', '', '', '', '', totals.expenses / 100],
+    ['Net cash', '', '', '', '', '', totals.cashBalance / 100]
+  ];
+  return '\uFEFF' + rows.map(row => row.map(escapeCsvCell).join(',')).join('\r\n');
+}
+
+function escapeCsvCell(value, column) {
+  if (typeof value === 'number') return column === 6 ? value.toFixed(2) : String(value);
+  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
+  return '"' + safe.replaceAll('"', '""') + '"';
+}
