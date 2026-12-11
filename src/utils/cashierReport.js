@@ -70,6 +70,7 @@ export function getCashierTransactionFields(entry) {
 
 export function groupCashierEntries(entries) {
   const room = { label: 'Room income', entries: [], totalCents: 0 };
+  const laundry = { label: 'Laundry income', entries: [], totalCents: 0 };
   const employee = { label: 'Employee payments', entries: [], totalCents: 0 };
   const utility = { label: 'Utility payments', entries: [], totalCents: 0 };
   const other = { label: 'Other cash expenses', entries: [], totalCents: 0 };
@@ -80,13 +81,15 @@ export function groupCashierEntries(entries) {
       if (entry.sourceCollection === 'employeeSalaryPayments') category = employee;
       else if (entry.sourceCollection === 'utilityBills') category = utility;
       else category = other;
+    } else if (entry.sourceCollection === 'laundryOrders') {
+      category = laundry;
     }
     category.entries.push(entry);
     category.totalCents += entry.amountCents;
   }
 
   return [
-    { label: 'Income', categories: [room] },
+    { label: 'Income', categories: [room, laundry] },
     { label: 'Expenses', categories: [employee, utility, other] }
   ];
 }

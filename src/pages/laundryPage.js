@@ -410,7 +410,7 @@ function renderOrdersTable() {
     }
 
     const payBadge = isPaid
-      ? `<button class="btn-toggle-pay" data-id="${o.id}" data-current="${o.paymentStatus}" title="Click to toggle payment status" style="cursor:pointer; background:rgba(34,197,94,0.12); color:#16a34a; border:1px solid rgba(34,197,94,0.3); border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:700">✓ Paid (Income)</button>`
+      ? `<button class="btn-toggle-pay" data-id="${o.id}" data-current="${o.paymentStatus}" title="Click to toggle payment status" style="cursor:pointer; background:rgba(34,197,94,0.12); color:#16a34a; border:1px solid rgba(34,197,94,0.3); border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:700">✓ Paid${o.paymentMethod === 'cash' ? ' · Cash' : o.paymentMethod === 'card' ? ' · Card' : ''}</button>`
       : `<button class="btn-toggle-pay" data-id="${o.id}" data-current="${o.paymentStatus}" title="Click to mark as paid" style="cursor:pointer; background:rgba(239,68,68,0.12); color:#dc2626; border:1px solid rgba(239,68,68,0.3); border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:700">✕ Unpaid</button>`;
 
     const customerBadge = isExisting
@@ -469,12 +469,19 @@ function renderOrdersTable() {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id;
       const current = btn.dataset.current;
-      const next = current === 'paid' ? 'unpaid' : 'paid';
+      if (current !== 'paid') {
+        const order = currentLaundryOrders.find(item => item.id === id);
+        if (order) openLaundryModal({ ...order, paymentStatus: 'paid' });
+        return;
+      }
+      btn.disabled = true;
       try {
-        await updateLaundryOrder(id, { paymentStatus: next });
-        showToast(next === 'paid' ? 'Marked as Paid! Added to income.' : 'Marked as Unpaid.', 'info');
+        await updateLaundryOrder(id, { paymentStatus: 'unpaid' });
+        showToast('Marked as Unpaid.', 'info');
       } catch (err) {
         showToast('Failed to update payment status: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
       }
     });
   });
@@ -662,6 +669,15 @@ function openLaundryModal(editData = null) {
             </div>
           </div>
 
+          <div class="form-group" style="margin-bottom:16px">
+            <label class="form-label" for="modal-laundry-method">Payment method</label>
+            <select class="form-control" id="modal-laundry-method">
+              <option value="">Select Cash or Card</option>
+              <option value="cash" ${editData?.paymentMethod === 'cash' ? 'selected' : ''}>Cash</option>
+              <option value="card" ${editData?.paymentMethod === 'card' ? 'selected' : ''}>Card</option>
+            </select>
+          </div>
+
           <!-- Special Notes -->
           <div style="margin-bottom:20px">
             <label class="form-label" style="font-weight:600; font-size:0.82rem; margin-bottom:4px">
@@ -741,6 +757,15 @@ function openLaundryModal(editData = null) {
   document.getElementById('btn-close-laundry-modal')?.addEventListener('click', closeModal);
   document.getElementById('btn-cancel-laundry-modal')?.addEventListener('click', closeModal);
 
+  const paymentStatus = document.getElementById('modal-payment-status');
+  const paymentMethod = document.getElementById('modal-laundry-method');
+  const updatePaymentMethod = () => {
+    paymentMethod.disabled = paymentStatus.value !== 'paid';
+    paymentMethod.required = !paymentMethod.disabled;
+  };
+  paymentStatus.addEventListener('change', updatePaymentMethod);
+  updatePaymentMethod();
+
   // Form submit
   document.getElementById('laundry-order-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -780,10 +805,14 @@ function openLaundryModal(editData = null) {
       bookingNumber: selectedBookingNumber || '',
       items: itemsVal,
       paymentStatus: paymentVal,
+      paymentMethod: paymentMethod.value,
       status: statusVal,
       notes: notesVal
     };
 
+    const save = document.getElementById('btn-save-laundry');
+    if (save.disabled) return;
+    save.disabled = true;
     try {
       showSpinner();
       if (isEdit && editingOrderId) {
@@ -791,13 +820,15 @@ function openLaundryModal(editData = null) {
         showToast('Laundry order updated successfully.', 'success');
       } else {
         await addLaundryOrder(payload);
-        showToast('Laundry order recorded! Counted in Income.', 'success');
+        showToast(paymentVal === 'paid' ? 'Laundry payment recorded in Cashier.' : 'Unpaid laundry order recorded.', 'success');
       }
       hideSpinner();
       closeModal();
     } catch (err) {
       hideSpinner();
       showToast('Error saving laundry order: ' + err.message, 'error');
+    } finally {
+      save.disabled = false;
     }
   });
 }

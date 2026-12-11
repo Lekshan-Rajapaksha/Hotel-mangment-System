@@ -113,6 +113,6 @@ export function deleteCashierLinkedExpense(collectionName, sourceId) {
   });
 }
 
-function linkedExpenseId(source) {
+export function linkedExpenseId(source) {
   return `${source.parent.id}_${source.id}`;
 }
