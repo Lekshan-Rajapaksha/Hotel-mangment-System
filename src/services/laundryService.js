@@ -1,9 +1,11 @@
 // src/services/laundryService.js — Firestore operations for Laundry service & income
 import {
-  collection, addDoc, updateDoc, deleteDoc, doc,
-  getDocs, onSnapshot, query, orderBy, serverTimestamp, Timestamp
+  collection, doc, runTransaction, writeBatch,
+  getDocs, onSnapshot, query, orderBy, serverTimestamp
 } from 'firebase/firestore';
 import { db, auth } from '../firebase.js';
+
+import { deleteCashierLinkedExpense, linkedExpenseId } from './cashierService.js';
 
 const COLLECTION_NAME = 'laundryOrders';
 
@@ -28,6 +30,7 @@ export async function addLaundryOrder(data) {
       items: (data.items || '').trim(),
       paymentStatus: isPaid ? 'paid' : 'unpaid',
       status: data.status || 'completed', // 'pending' | 'in_progress' | 'completed' | 'delivered'
+      paymentMethod: data.paymentMethod || null,
       notes: (data.notes || '').trim(),
       createdAt: serverTimestamp(),
       createdBy: user?.uid || 'unknown',
@@ -35,7 +38,12 @@ export async function addLaundryOrder(data) {
       paidAt: isPaid ? serverTimestamp() : null
     };
 
-    const docRef = await addDoc(collection(db, COLLECTION_NAME), payload);
+    const docRef = doc(collection(db, COLLECTION_NAME));
+    const batch = writeBatch(db);
+    const payment = preparePayment(payload);
+    batch.set(docRef, payment);
+    syncCashierPayment(batch, docRef, payment, false);
+    await batch.commit();
     return docRef.id;
   } catch (error) {
     console.error('Error adding laundry order:', error);
@@ -46,32 +54,65 @@ export async function addLaundryOrder(data) {
 /**
  * Update an existing laundry order
  */
-export async function updateLaundryOrder(id, data) {
-  try {
-    const payload = { ...data };
-    if (payload.price !== undefined) {
-      payload.price = Number(payload.price || 0);
+export function updateLaundryOrder(id, data) {
+  const orderRef = doc(db, COLLECTION_NAME, id);
+  return runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(orderRef);
+    if (!snapshot.exists()) throw new Error('Laundry order no longer exists.');
+
+    const previous = snapshot.data();
+    const changes = { ...data, updatedAt: serverTimestamp() };
+    if (!('paymentStatus' in data) && !('price' in data) && !('paymentMethod' in data)) {
+      transaction.update(orderRef, changes);
+      return;
     }
-    if (payload.paymentStatus === 'paid' && !payload.paidAt) {
-      payload.paidAt = serverTimestamp();
-    }
-    payload.updatedAt = serverTimestamp();
-    await updateDoc(doc(db, COLLECTION_NAME, id), payload);
-  } catch (error) {
-    console.error('Error updating laundry order:', error);
-    throw error;
-  }
+
+    const wasLinked = previous.cashierAmountCents > 0;
+    const payment = preparePayment({ ...previous, ...changes }, wasLinked ? previous.paidAt : null);
+    transaction.set(orderRef, payment);
+    syncCashierPayment(transaction, orderRef, payment, wasLinked);
+  });
 }
 
-/**
- * Delete a laundry order
- */
-export async function deleteLaundryOrder(id) {
-  try {
-    await deleteDoc(doc(db, COLLECTION_NAME, id));
-  } catch (error) {
-    console.error('Error deleting laundry order:', error);
-    throw error;
+export function deleteLaundryOrder(id) {
+  return deleteCashierLinkedExpense(COLLECTION_NAME, id);
+}
+
+function preparePayment(order, previousPaidAt = null) {
+  const paid = order.paymentStatus === 'paid';
+  const amountCents = Math.round(order.price * 100);
+  if (order.price < 0 || !Number.isSafeInteger(amountCents)) {
+    throw new Error('Enter a valid laundry price.');
+  }
+  if (paid && !['cash', 'card'].includes(order.paymentMethod)) {
+    throw new Error('Select Cash or Card for this laundry payment.');
+  }
+
+  return {
+    ...order,
+    price: amountCents / 100,
+    paymentMethod: paid ? order.paymentMethod : null,
+    cashierAmountCents: paid ? amountCents : 0,
+    paidAt: paid ? previousPaidAt ?? serverTimestamp() : null
+  };
+}
+
+function syncCashierPayment(write, orderRef, order, wasLinked) {
+  const entry = doc(db, 'cashierEntries', linkedExpenseId(orderRef));
+  if (order.cashierAmountCents > 0) {
+    write.set(entry, {
+      type: 'payment',
+      method: order.paymentMethod,
+      amountCents: order.cashierAmountCents,
+      guestName: order.guestName,
+      roomNumber: order.roomNumber,
+      sourceCollection: COLLECTION_NAME,
+      sourceId: orderRef.id,
+      createdBy: auth.currentUser.uid,
+      createdAt: order.paidAt
+    });
+  } else if (wasLinked) {
+    write.delete(entry);
   }
 }
 

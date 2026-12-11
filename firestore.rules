@@ -27,6 +27,31 @@ service cloud.firestore {
         || !existsAfter(linkedExpensePath(sourceCollection, sourceId));
     }
 
+    function matchesLaundryPayment(order, orderId, entry) {
+      return order.paymentStatus == 'paid'
+        && order.paymentMethod in ['cash', 'card']
+        && order.cashierAmountCents is int
+        && order.cashierAmountCents > 0
+        && order.cashierAmountCents <= 9007199254740991
+        && order.price == order.cashierAmountCents / 100.0
+        && entry.type == 'payment'
+        && entry.sourceCollection == 'laundryOrders'
+        && entry.sourceId == orderId
+        && entry.method == order.paymentMethod
+        && entry.amountCents == order.cashierAmountCents
+        && entry.guestName == order.guestName
+        && entry.roomNumber == order.roomNumber
+        && entry.createdAt == order.paidAt;
+    }
+
+    function validLaundryOrder(order, orderId, paidAt) {
+      let entryPath = linkedExpensePath('laundryOrders', orderId);
+      return (order.cashierAmountCents == 0
+          && (order.paymentStatus == 'unpaid' || order.price == 0)
+          && !existsAfter(entryPath))
+        || (order.paidAt == paidAt && matchesLaundryPayment(order, orderId, getAfter(entryPath).data));
+    }
+
     // Users manage their own profile. Staff roles are assigned outside the client.
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
@@ -163,6 +188,23 @@ service cloud.firestore {
           && getAfter(source).data.cashierAmountCents == entry.amountCents;
       }
 
+      function isLaundryPayment(entry) {
+        return entry.type == 'payment'
+          && entry.get('sourceCollection', '') == 'laundryOrders'
+          && entry.sourceId is string
+          && entryId == 'laundryOrders_' + entry.sourceId;
+      }
+
+      function validLaundryEntry(entry) {
+        return isLaundryPayment(entry)
+          && entry.createdBy == request.auth.uid
+          && entry.keys().hasOnly([
+            'type', 'method', 'amountCents', 'createdBy', 'createdAt',
+            'sourceCollection', 'sourceId', 'guestName', 'roomNumber'
+          ])
+          && matchesLaundryPayment(getAfter(paidSourcePath(entry)).data, entry.sourceId, entry);
+      }
+
       allow read: if request.auth != null && (isCashierToday() || isCashierAdmin());
       allow create: if request.auth != null
         && request.resource.data.createdBy == request.auth.uid
@@ -171,6 +213,8 @@ service cloud.firestore {
         && request.resource.data.amountCents > 0
         && request.resource.data.amountCents <= 9007199254740991
         && (
+          validLaundryEntry(request.resource.data)
+          ||
           (request.resource.data.type == 'payment'
             && request.resource.data.keys().hasOnly([
               'type', 'method', 'amountCents', 'createdBy', 'createdAt',
@@ -194,15 +238,31 @@ service cloud.firestore {
               || (isLinkedExpense(request.resource.data) && matchesNewPaidSource(request.resource.data))
             ))
         );
+      allow update: if request.auth != null
+        && isLaundryPayment(resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validLaundryEntry(request.resource.data);
       allow delete: if request.auth != null
-        && isLinkedExpense(resource.data)
-        && exists(paidSourcePath(resource.data))
-        && !existsAfter(paidSourcePath(resource.data));
+        && ((isLinkedExpense(resource.data)
+            && exists(paidSourcePath(resource.data))
+            && !existsAfter(paidSourcePath(resource.data)))
+          || (isLaundryPayment(resource.data)
+            && (!existsAfter(paidSourcePath(resource.data))
+              || getAfter(paidSourcePath(resource.data)).data.cashierAmountCents == 0)));
     }
 
-    // Laundry Orders: authenticated users can read and write
     match /laundryOrders/{orderId} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && validLaundryOrder(request.resource.data, orderId, request.time);
+      allow update: if request.auth != null
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'paymentStatus', 'paymentMethod', 'price', 'cashierAmountCents', 'paidAt', 'guestName', 'roomNumber'
+          ])
+          || validLaundryOrder(request.resource.data, orderId,
+            resource.data.get('cashierAmountCents', 0) > 0 ? resource.data.paidAt : request.time));
+      allow delete: if request.auth != null
+        && !existsAfter(linkedExpensePath('laundryOrders', orderId));
     }
   }
 }
