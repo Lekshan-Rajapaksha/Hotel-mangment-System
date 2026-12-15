@@ -3,7 +3,7 @@ import { formatCurrency, formatDate, nightCount, getBookingGuestCount } from '..
 import logoImg from '../assets/Blue cove hiriketiya (1).png';
 import { showToast } from '../utils/toast.js';
 import { updateBooking } from '../services/bookingService.js';
-import { calculateGroupAdvanceDistribution } from '../utils/billingHelpers.js';
+import { calculateGroupAdvanceDistribution, getBookingPaid } from '../utils/billingHelpers.js';
 import html2pdf from 'html2pdf.js';
 
 let currentMode = 'thermal'; // 'thermal' (80mm) | 'a4'
@@ -53,7 +53,7 @@ export function openConsolidatedPrintBill(bookings, options = {}) {
     const roomCharge = b.pricePerDay ? (Number(b.pricePerDay) * bNights) : Math.max(0, full - extraTotal - serviceCharge);
     const ratePerNight = bNights > 0 ? (roomCharge / bNights) : roomCharge;
     const discount = Number(b.discountAmount || 0);
-    const advance = Number(b.advancePaid || 0);
+    const advance = getBookingPaid(b);
     const guests = getBookingGuestCount(b);
     const remaining = Math.max(0, full - discount - advance);
 
@@ -261,7 +261,7 @@ export function openConsolidatedPrintBill(bookings, options = {}) {
                   <span>- ${formatCurrency(totalDiscount)}</span>
                 </div>` : ''}
                 <div class="thermal-row">
-                  <span>Total Advance Paid:</span>
+                  <span>Total Paid:</span>
                   <span>- ${formatCurrency(totalAdvance)}</span>
                 </div>
                 <div class="thermal-divider-double"></div>
@@ -477,7 +477,7 @@ export function openConsolidatedPrintBill(bookings, options = {}) {
                   <span class="print-total-value" style="color:#16a34a">- ${formatCurrency(totalDiscount)}</span>
                 </div>` : ''}
                 <div class="print-total-row">
-                  <span class="print-total-label">Total Advance Paid:</span>
+                  <span class="print-total-label">Total Paid:</span>
                   <span class="print-total-value" style="color:#16a34a">- ${formatCurrency(totalAdvance)}</span>
                 </div>
                 <div style="width:100%; height:2px; background:#4f72f5; margin:8px 0"></div>
@@ -648,7 +648,8 @@ export function openEditGroupAdvanceModal(bookings, onUpdated = () => {}) {
   const currentTotalAdv = Math.round(bookings.reduce((sum, b) => sum + (Number(b.advancePaid) || 0), 0) * 100) / 100;
   const totalFullPrice = Math.round(bookings.reduce((sum, b) => sum + (Number(b.fullPrice) || 0), 0) * 100) / 100;
   const totalDiscount = Math.round(bookings.reduce((sum, b) => sum + (Number(b.discountAmount) || 0), 0) * 100) / 100;
-  const totalNetBill = Math.max(0, Math.round((totalFullPrice - totalDiscount) * 100) / 100);
+  const trackedCents = bookings.reduce((sum, b) => sum + (b.cashierPaidCents || 0), 0);
+  const totalNetBill = Math.max(0, (Math.round((totalFullPrice - totalDiscount) * 100) - trackedCents) / 100);
   const roomNumbers = bookings.map(b => b.roomNumber).sort((a,b)=>Number(a)-Number(b));
 
   document.querySelector('#edit-group-adv-overlay')?.remove();
@@ -1006,7 +1007,7 @@ function generateConsolidatedTextReceipt(data) {
     data.totalServiceCharge > 0 ? `Service Charge: + ${formatCurrency(data.totalServiceCharge)} (10% Meals)` : null,
     `Subtotal      : ${formatCurrency(data.totalSubtotal)}`,
     data.totalDiscount > 0 ? `Discount      : - ${formatCurrency(data.totalDiscount)}` : null,
-    `Advance Paid  : - ${formatCurrency(data.totalAdvance)}`,
+    `Total Paid    : - ${formatCurrency(data.totalAdvance)}`,
     '========================================',
     `BALANCE DUE   : ${formatCurrency(data.totalBalance)}`,
     `Status        : ${data.isPaid ? 'PAID IN FULL' : 'PAYMENT PENDING'}`,

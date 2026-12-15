@@ -399,7 +399,7 @@ function bindCardActions() {
 }
 
 async function handleApprove(requestId, bookingId) {
-  if (!confirm('Approve this deletion request? The booking will be permanently deleted.')) return;
+  if (!confirm('Approve this deletion request? The booking and its linked Cashier payments will be permanently deleted.')) return;
   showSpinner();
   try {
     if (bookingId) await deleteBooking(bookingId);

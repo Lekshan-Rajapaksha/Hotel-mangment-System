@@ -1,6 +1,7 @@
 import { icon } from '../components/icons.js';
 import { openPrintCashierReport } from '../components/printCashierReport.js';
-import { subscribeCashierEntries } from '../services/cashierService.js';
+import { deleteCashierPayment, subscribeCashierEntries } from '../services/cashierService.js';
+import { showToast } from '../utils/toast.js';
 import {
   getCashierDate, getCashierRange, getCashierTransactionFields, groupCashierEntries, summarizeCashierEntries
 } from '../utils/cashierReport.js';
@@ -102,7 +103,7 @@ export function bindCashierReport(container, isAdmin) {
     unsubscribe = subscribeCashierEntries(range, items => {
       groups = groupCashierEntries(items);
       totals = summarizeCashierEntries(items);
-      history.replaceChildren(...groups.map(renderTransactionGroup));
+      history.replaceChildren(...groups.map(group => renderTransactionGroup(group, isAdmin)));
       history.hidden = false;
       status.textContent = '';
       download.disabled = false;
@@ -158,7 +159,7 @@ function renderTotal(id, label, glyph, color) {
     </div>`;
 }
 
-function renderTransactionGroup(group) {
+function renderTransactionGroup(group, isAdmin) {
   const section = document.createElement('section');
   section.className = 'cashier-transaction-group';
   const heading = document.createElement('h3');
@@ -174,6 +175,7 @@ function renderTransactionGroup(group) {
   }
 
   for (const category of categories) {
+    const canDelete = isAdmin && category.entries[0].type === 'payment';
     const wrapper = document.createElement('div');
     wrapper.className = 'cashier-report-table';
     wrapper.innerHTML = `
@@ -183,6 +185,7 @@ function renderTransactionGroup(group) {
           <th scope="col">Date and time</th><th scope="col">Method</th>
           <th scope="col">Customer</th><th scope="col">Room</th><th scope="col">Description</th>
           <th scope="col">Amount (LKR)</th>
+          ${canDelete ? '<th scope="col">Action</th>' : ''}
         </tr></thead>
         <tbody></tbody>
       </table>`;
@@ -191,11 +194,35 @@ function renderTransactionGroup(group) {
     for (const entry of category.entries) {
       const row = body.insertRow();
       const [date, , method, customer, room, description] = getCashierTransactionFields(entry);
-      for (const value of [date, method, customer, room, description, formatCurrency(entry.amountCents / 100)]) {
+      const detail = entry.paymentKind === 'advance' ? 'Advance / Deposit' : description;
+      for (const value of [date, method, customer, room, detail, formatCurrency(entry.amountCents / 100)]) {
         row.insertCell().textContent = value;
       }
+      if (canDelete) row.insertCell().append(renderDeletePaymentButton(entry, customer));
     }
     section.append(wrapper);
   }
   return section;
+}
+
+function renderDeletePaymentButton(entry, customer) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-danger btn-sm';
+  button.textContent = 'Delete';
+  button.setAttribute('aria-label', `Delete payment for ${customer}`);
+  button.addEventListener('click', async () => {
+    const amount = formatCurrency(entry.amountCents / 100);
+    if (!window.confirm(`Permanently delete the ${amount} payment for ${customer}?`)) return;
+    button.disabled = true;
+    try {
+      await deleteCashierPayment(entry.id);
+      showToast('Payment deleted.', 'success');
+    } catch (error) {
+      showToast(`Could not delete payment. ${error.message}`, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
 }

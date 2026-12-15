@@ -1,3 +1,4 @@
+import { getBookingPaid } from '../../utils/billingHelpers.js';
 // src/pages/receptionist/myBookingsPage.js — All bookings list for receptionist
 import { subscribeBookings } from '../../services/bookingService.js';
 import { openBookingModal } from '../../components/bookingModal.js';
@@ -261,7 +262,7 @@ function renderTable(bookings) {
 
   tbody.innerHTML = bookings.map(b => {
     const nights = nightCount(b.checkIn, b.checkOut);
-    const rem = Math.max(0, (Number(b.fullPrice) || 0) - (Number(b.discountAmount) || 0) - (Number(b.advancePaid) || 0));
+    const rem = Math.max(0, (Number(b.fullPrice) || 0) - (Number(b.discountAmount) || 0) - getBookingPaid(b));
     const remColor = rem <= 0 ? 'var(--clr-success)' : 'var(--clr-accent)';
     const guestCount = getBookingGuestCount(b);
     const extraGuestNames = (b.additionalGuests || []).map(g => g.name).filter(Boolean).join(' ');

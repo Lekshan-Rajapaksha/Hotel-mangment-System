@@ -1,3 +1,4 @@
+import { getBookingPaid } from '../utils/billingHelpers.js';
 // src/components/printBill.js — 80mm Thermal Printer & A4 Bill Generator
 import { formatCurrency, formatDate, nightCount } from '../utils/dateHelpers.js';
 import logoImg from '../assets/Blue cove hiriketiya (1).png';
@@ -29,7 +30,7 @@ export function openPrintBill(booking, allBookings = []) {
   const timeStr = now.toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit', hour12: true });
 
   const discount = Number(b.discountAmount || 0);
-  const advance = Number(b.advancePaid || 0);
+  const advance = getBookingPaid(b);
   const balance = Math.max(0, totalPrice - discount - advance);
   const isPaid = balance <= 0;
 
@@ -265,7 +266,7 @@ export function openPrintBill(booking, allBookings = []) {
                   <span>${formatCurrency(totalPrice - discount)}</span>
                 </div>` : ''}
                 <div class="thermal-row">
-                  <span>Advance Paid:</span>
+                  <span>Total Paid:</span>
                   <span>- ${formatCurrency(advance)}</span>
                 </div>
               </div>
@@ -475,7 +476,7 @@ export function openPrintBill(booking, allBookings = []) {
                   <span class="print-total-value" style="color:#16a34a">- ${formatCurrency(discount)}</span>
                 </div>` : ''}
                 <div class="print-total-row">
-                  <span class="print-total-label">Advance Paid</span>
+                  <span class="print-total-label">Total Paid</span>
                   <span class="print-total-value" style="color:#16a34a">- ${formatCurrency(advance)}</span>
                 </div>
                 <div style="width:100%; height:1px; background:#e2e8f0; margin:8px 0"></div>
@@ -664,7 +665,7 @@ function generateTextReceipt(b, billNo, today, timeStr, nights, pricePerNight, r
     serviceChargeTotal > 0 ? `Service Charge (10% Meals): + ${formatCurrency(serviceChargeTotal)}` : null,
     extraList.length > 0 || serviceChargeTotal > 0 ? `Subtotal    : ${formatCurrency(totalPrice)}` : null,
     discount > 0 ? `Discount    : - ${formatCurrency(discount)}` : null,
-    `Advance Paid: - ${formatCurrency(advance)}`,
+    `Total Paid: - ${formatCurrency(advance)}`,
     '========================================',
     `BALANCE DUE : ${formatCurrency(balance)}`,
     serviceChargeTotal > 0 ? `Total Service Charge: ${formatCurrency(serviceChargeTotal)}` : null,

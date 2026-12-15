@@ -1,10 +1,13 @@
 // src/services/bookingService.js — Firestore operations for bookings
 import {
-  collection, addDoc, updateDoc, deleteDoc, doc,
-  getDocs, onSnapshot, query, where, orderBy,
-  Timestamp, serverTimestamp
+  collection, writeBatch, updateDoc, doc,
+  getDocs, getDocsFromServer, onSnapshot, query, where, orderBy,
+  Timestamp, serverTimestamp, runTransaction
 } from 'firebase/firestore';
 import { db, auth } from '../firebase.js';
+
+import { linkBookingPayment } from './cashierService.js';
+import { getBookingBalanceCents } from '../utils/billingHelpers.js';
 
 const COLLECTION = 'bookings';
 
@@ -38,26 +41,36 @@ export async function getNextBookingNumber() {
 }
 
 /** Create a new booking with automatic sequential bookingNumber starting from 01 */
-export async function createBooking(data) {
-  const user = auth.currentUser;
-  
-  let bookingNo = data.bookingNumber;
-  if (!bookingNo) {
-    bookingNo = await getNextBookingNumber();
-  } else {
-    bookingNo = formatBookingNumber(bookingNo);
-  }
+export async function createBooking(data, paymentMethod) {
+  const [ref] = await createBookings([data], paymentMethod);
+  return ref;
+}
 
-  const payload = {
-    ...data,
-    bookingNumber: bookingNo,
-    checkIn: Timestamp.fromDate(new Date(data.checkIn)),
-    checkOut: Timestamp.fromDate(new Date(data.checkOut)),
-    createdAt: serverTimestamp(),
-    createdBy: user?.uid || 'unknown',
-    status: 'active'
-  };
-  return addDoc(collection(db, COLLECTION), payload);
+export async function createBookings(bookings, paymentMethod) {
+  const user = auth.currentUser;
+  const batch = writeBatch(db);
+  const firstNumber = bookings.some(booking => !booking.bookingNumber) ? Number(await getNextBookingNumber()) : 0;
+  const refs = bookings.map((data, index) => {
+    const ref = doc(collection(db, COLLECTION));
+    const payload = {
+      ...data,
+      bookingNumber: formatBookingNumber(data.bookingNumber || firstNumber + index),
+      checkIn: Timestamp.fromDate(new Date(data.checkIn)),
+      checkOut: Timestamp.fromDate(new Date(data.checkOut)),
+      createdAt: serverTimestamp(),
+      createdBy: user?.uid || 'unknown',
+      status: 'active'
+    };
+    if (paymentMethod && payload.advancePaid > 0) {
+      const amountCents = Math.round(payload.advancePaid * 100);
+      payload.advancePaid = 0;
+      Object.assign(payload, linkBookingPayment(batch, ref, payload, paymentMethod, amountCents, 'advance'));
+    }
+    batch.set(ref, payload);
+    return ref;
+  });
+  await batch.commit();
+  return refs;
 }
 
 /** Update an existing booking */
@@ -69,7 +82,16 @@ export async function updateBooking(id, data) {
   if (data.checkIn) payload.checkIn = Timestamp.fromDate(new Date(data.checkIn));
   if (data.checkOut) payload.checkOut = Timestamp.fromDate(new Date(data.checkOut));
   payload.updatedAt = serverTimestamp();
-  return updateDoc(doc(db, COLLECTION, id), payload);
+  const ref = doc(db, COLLECTION, id);
+  if (!['fullPrice', 'discountAmount', 'advancePaid'].some(field => field in payload)) {
+    return updateDoc(ref, payload);
+  }
+  return runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error('Booking no longer exists.');
+    const remaining = getBookingBalanceCents({ ...snapshot.data(), ...payload }) / 100;
+    transaction.update(ref, { ...payload, remaining });
+  });
 }
 
 /** Soft-delete: mark as cancelled */
@@ -80,9 +102,18 @@ export async function cancelBooking(id) {
   });
 }
 
-/** Hard delete */
+/** Delete a booking and its Cashier payments together. */
 export async function deleteBooking(id) {
-  return deleteDoc(doc(db, COLLECTION, id));
+  const bookingRef = doc(db, COLLECTION, id);
+  const paymentsQuery = query(collection(db, 'cashierEntries'),
+    where('bookingId', '==', id), where('type', '==', 'payment'));
+  return runTransaction(db, async transaction => {
+    // Payment writes also update this booking, so a concurrent payment makes this transaction retry.
+    const booking = await transaction.get(bookingRef);
+    const payments = await getDocsFromServer(paymentsQuery);
+    for (const payment of payments.docs) transaction.delete(payment.ref);
+    if (booking.exists()) transaction.delete(bookingRef);
+  });
 }
 
 /** Get all active bookings once */

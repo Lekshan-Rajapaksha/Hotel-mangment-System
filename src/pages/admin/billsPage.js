@@ -1,3 +1,4 @@
+import { getBookingPaid } from '../../utils/billingHelpers.js';
 // src/pages/admin/billsPage.js — All bills view for admin
 import { subscribeAllBookings } from '../../services/bookingService.js';
 import { formatDate, formatCurrency, nightCount } from '../../utils/dateHelpers.js';
@@ -132,8 +133,8 @@ export function renderBillsPage(container) {
 
 function updateSummary(active) {
   const totalRev = active.reduce((s,b) => s + (b.fullPrice||0), 0);
-  const totalRem = active.reduce((s,b) => s + Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - (Number(b.advancePaid)||0)), 0);
-  const fullyPaid = active.filter(b => Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - (Number(b.advancePaid)||0)) <= 0).length;
+  const totalRem = active.reduce((s,b) => s + Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - getBookingPaid(b)), 0);
+  const fullyPaid = active.filter(b => Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - getBookingPaid(b)) <= 0).length;
 
   const el = (id, val) => { const e = document.getElementById(id); if (e) e.textContent = val; };
   el('bs-revenue', formatCurrency(totalRev));
@@ -194,7 +195,7 @@ function renderTable(bookings) {
 
   bookings.forEach((b, i) => {
     const nights = nightCount(b.checkIn, b.checkOut);
-    const rem = Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - (Number(b.advancePaid)||0));
+    const rem = Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - getBookingPaid(b));
     const billNo = b.bookingNumber ? `#${b.bookingNumber}` : `BCH-${String(b.id || i).slice(-6).toUpperCase()}`;
     const isCancelled = b.status === 'cancelled';
 
@@ -230,7 +231,7 @@ function renderTable(bookings) {
         <td data-label="Nights" style="font-weight:600; text-align:center">${nights}</td>
         <td data-label="Source"><span class="badge badge-primary">${b.source||'Direct'}</span></td>
         <td data-label="Full Price" class="numeric" style="font-weight:600">${formatCurrency(b.fullPrice)}</td>
-        <td data-label="Advance" class="numeric" style="color:var(--clr-success); font-weight:600">${formatCurrency(b.advancePaid||0)}</td>
+        <td data-label="Advance" class="numeric" style="color:var(--clr-success); font-weight:600">${formatCurrency(getBookingPaid(b))}</td>
         <td data-label="Remaining" class="numeric" style="font-weight:700; color:${rem<=0?'var(--clr-success)':'var(--clr-accent)'}">${formatCurrency(Math.max(0,rem))}</td>
         <td data-label="Status">${statusBadge}</td>
         <td data-label="Actions">
@@ -263,7 +264,7 @@ function renderTable(bookings) {
             <div><div style="color:var(--clr-text-muted); font-size:0.7rem; text-transform:uppercase; font-weight:700">Nights</div><div style="font-weight:600">${nights}</div></div>
             <div><div style="color:var(--clr-text-muted); font-size:0.7rem; text-transform:uppercase; font-weight:700">Source</div><div><span class="badge badge-primary">${b.source||'Direct'}</span></div></div>
             <div><div style="color:var(--clr-text-muted); font-size:0.7rem; text-transform:uppercase; font-weight:700">Full Price</div><div style="font-weight:600">${formatCurrency(b.fullPrice)}</div></div>
-            <div><div style="color:var(--clr-text-muted); font-size:0.7rem; text-transform:uppercase; font-weight:700">Advance</div><div style="font-weight:600; color:var(--clr-success)">${formatCurrency(b.advancePaid||0)}</div></div>
+            <div><div style="color:var(--clr-text-muted); font-size:0.7rem; text-transform:uppercase; font-weight:700">Advance</div><div style="font-weight:600; color:var(--clr-success)">${formatCurrency(getBookingPaid(b))}</div></div>
           </div>
           <div class="flex gap-2" style="justify-content:flex-end; border-top:1px solid var(--clr-border); padding-top:12px">
             <button class="btn btn-primary btn-sm print-bill-btn" data-id="${b.id}" style="display:inline-flex;align-items:center;gap:6px">
@@ -293,7 +294,7 @@ function renderTable(bookings) {
     btn.addEventListener('click', async () => {
       const booking = allBookings.find(b => b.id === btn.dataset.id);
       if (!booking) return;
-      if (!confirm(`Delete booking for "${booking.guestName}"? This is permanent.`)) return;
+      if (!confirm(`Delete booking for "${booking.guestName}"? Its linked Cashier payments will also be removed. This is permanent.`)) return;
       showSpinner();
       try {
         await deleteBooking(booking.id);
