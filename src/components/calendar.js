@@ -1,3 +1,4 @@
+import { getBookingPaid } from '../utils/billingHelpers.js';
 // src/components/calendar.js — Room × Day calendar grid
 import {
   toDateStr, formatDate, getDatesInRange,
@@ -477,8 +478,8 @@ function showAdminBookingModal(booking) {
             ${infoRow('Meals', escapeHtml(booking.meals))}
             ${infoRow('Source', escapeHtml(booking.source || 'Direct'))}
             ${infoRow('Full Price', `LKR ${Number(booking.fullPrice||0).toLocaleString()}`)}
-            ${infoRow('Advance', `LKR ${Number(booking.advancePaid||0).toLocaleString()}`)}
-            ${infoRow('Remaining', `LKR ${Math.max(0, (Number(booking.fullPrice)||0) - (Number(booking.discountAmount)||0) - (Number(booking.advancePaid)||0)).toLocaleString()}`)}
+            ${infoRow('Advance', `LKR ${getBookingPaid(booking).toLocaleString()}`)}
+            ${infoRow('Remaining', `LKR ${Math.max(0, (Number(booking.fullPrice)||0) - (Number(booking.discountAmount)||0) - getBookingPaid(booking)).toLocaleString()}`)}
             ${booking.specialBirthday ? infoRow('🎂 Birthday', booking.birthdayDate ? new Date(booking.birthdayDate).toLocaleDateString('en-LK', {day:'numeric',month:'long',year:'numeric'}) : 'Date not set') : ''}
             ${booking.specialAnniversary ? infoRow('💑 Anniversary', booking.anniversaryDate ? new Date(booking.anniversaryDate).toLocaleDateString('en-LK', {day:'numeric',month:'long',year:'numeric'}) : 'Date not set') : ''}
             ${booking.passportNumber ? infoRow('Passport', escapeHtml(booking.passportNumber)) : ''}
@@ -542,7 +543,7 @@ function showAdminBookingModal(booking) {
 
 
   document.getElementById('abv-delete-btn')?.addEventListener('click', async () => {
-    if (!confirm(`Delete booking for "${booking.guestName}"? This is permanent.`)) return;
+    if (!confirm(`Delete booking for "${booking.guestName}"? Its linked Cashier payments will also be removed. This is permanent.`)) return;
     showSpinner();
     try {
       await deleteBooking(booking.id);

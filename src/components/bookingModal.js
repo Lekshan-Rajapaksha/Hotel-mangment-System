@@ -1,9 +1,10 @@
 // src/components/bookingModal.js — Full booking form modal
-import { createBooking, updateBooking, getNextBookingNumber, formatBookingNumber } from '../services/bookingService.js';
+import { createBooking, createBookings, updateBooking, getNextBookingNumber, formatBookingNumber } from '../services/bookingService.js';
 import { showToast, showSpinner, hideSpinner } from '../utils/toast.js';
 import { toDateStr, formatCurrency } from '../utils/dateHelpers.js';
-import { calculateGroupAdvanceDistribution } from '../utils/billingHelpers.js';
+import { calculateGroupAdvanceDistribution, getBookingBalanceCents, getBookingPaid } from '../utils/billingHelpers.js';
 import { openPrintBill, openConsolidatedPrintBill } from './printBill.js';
+import { recordCashierPayment } from '../services/cashierService.js';
 import { getPrices, DEFAULT_PRICES } from '../services/priceService.js';
 
 let modalEl = null;
@@ -39,7 +40,7 @@ export async function openBookingModal(opts = {}) {
   }
 
   const isGroupEdit = Boolean(booking && _relatedGroupBookings.length > 1);
-  const groupTotalAdvance = isGroupEdit ? _relatedGroupBookings.reduce((sum, item) => sum + (Number(item.advancePaid) || 0), 0) : 0;
+  const groupTotalPaid = isGroupEdit ? _relatedGroupBookings.reduce((sum, item) => sum + getBookingPaid(item), 0) : 0;
   const groupTotalFullPrice = isGroupEdit ? _relatedGroupBookings.reduce((sum, item) => sum + (Number(item.fullPrice) || 0), 0) : 0;
   const groupTotalDiscount = isGroupEdit ? _relatedGroupBookings.reduce((sum, item) => sum + (Number(item.discountAmount) || 0), 0) : 0;
 
@@ -323,14 +324,8 @@ export async function openBookingModal(opts = {}) {
                 <span class="badge badge-accent">Rooms: ${_relatedGroupBookings.map(r => r.roomNumber).sort((a,b)=>Number(a)-Number(b)).join(', ')}</span>
               </div>
               <div style="font-size:0.8rem; color:var(--clr-text-muted); line-height:1.4; margin-bottom:10px">
-                Total Group Bill: <strong>${formatCurrency(groupTotalFullPrice - groupTotalDiscount)}</strong> · Current Total Advance: <strong>${formatCurrency(groupTotalAdvance)}</strong>
+                Total Group Bill: <strong>${formatCurrency(groupTotalFullPrice - groupTotalDiscount)}</strong> · Group Paid: <strong>${formatCurrency(groupTotalPaid)}</strong>
               </div>
-              <label style="display:flex; align-items:center; gap:10px; cursor:pointer; background:var(--clr-surface); padding:8px 12px; border-radius:6px; border:1px solid var(--clr-border); user-select:none">
-                <input type="checkbox" id="bk-sync-group-advance" checked style="accent-color:var(--clr-primary); width:18px; height:18px; cursor:pointer" />
-                <span style="font-size:0.82rem; font-weight:600; color:var(--clr-text)">
-                  💰 Update Advance for ALL ${_relatedGroupBookings.length} Rooms (distributed proportionally)
-                </span>
-              </label>
             </div>
             ` : ''}
 
@@ -348,18 +343,57 @@ export async function openBookingModal(opts = {}) {
             </div>
             <div class="form-row" style="margin-bottom:8px">
               <div class="form-group">
-                <label class="form-label" for="bk-advance" id="bk-advance-label">
-                  ${isGroupEdit ? `Total Group Advance (${_relatedGroupBookings.length} Rooms) (LKR)` : 'Advance Paid (LKR)'}
-                </label>
-                <input type="number" id="bk-advance" class="form-control" placeholder="0.00" min="0" step="0.01" value="${isGroupEdit ? (groupTotalAdvance || 0) : (b.advancePaid||0)}" />
+                ${currentBooking ? `
+                  <span class="form-label">Original Advance</span>
+                  <strong>${formatCurrency(b.advancePaid)}</strong>
+                ` : `
+                  <label class="form-label" for="bk-advance" id="bk-advance-label">Advance Received (LKR)</label>
+                  <input type="number" id="bk-advance" class="form-control" placeholder="0.00" min="0" step="0.01" />
+                `}
               </div>
               <div class="form-group">
                 <label class="form-label">Remaining (LKR)</label>
                 <div class="form-control" id="bk-remaining" style="color:var(--clr-accent); font-weight:700; cursor:default;">
-                  ${b.fullPrice ? formatCurrency((b.fullPrice||0) - (b.discountAmount||0) - (b.advancePaid||0)) : '—'}
+                  ${b.fullPrice ? formatCurrency(getBookingBalanceCents(b) / 100) : '—'}
                 </div>
               </div>
             </div>
+
+            ${!currentBooking ? `
+              <div class="form-group" style="margin-bottom:14px">
+                <label class="form-label" for="bk-initial-method">Advance payment method</label>
+                <select class="form-control" id="bk-initial-method">
+                  <option value="">Select if an advance was received</option>
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                </select>
+              </div>` : currentBooking.status === 'active' ? `
+              <details open style="margin-bottom:14px">
+                <summary>Record Payment · Paid <strong id="bk-paid-total">${formatCurrency(getBookingPaid(b))}</strong></summary>
+                <div class="form-row" style="margin:10px 0">
+                  <div class="form-group">
+                    <label class="form-label" for="bk-payment-kind">Payment type</label>
+                    <select class="form-control" id="bk-payment-kind">
+                      <option value="payment">Booking payment</option>
+                      <option value="advance">Advance / Deposit</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="bk-payment-method">Payment method</label>
+                    <select class="form-control" id="bk-payment-method">
+                      <option value="">Select Cash or Card</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="bk-payment-amount">Amount (LKR)</label>
+                    <input class="form-control" id="bk-payment-amount" type="number" min="0.01" step="0.01"
+                      value="${(getBookingBalanceCents(b) / 100).toFixed(2)}" />
+                  </div>
+                </div>
+                <button class="btn btn-primary" type="button" id="bk-record-payment">Confirm Payment</button>
+              </details>` : ''}
 
             <!-- Dynamic Advance Division Helper Banner -->
             <div id="bk-advance-split-banner" style="display:none; padding:10px 14px; margin-bottom:14px; background:linear-gradient(135deg, rgba(16,185,129,0.08), rgba(59,130,246,0.08)); border:1.5px solid rgba(16,185,129,0.3); border-radius:8px">
@@ -581,23 +615,6 @@ function bindModalEvents() {
     });
   });
 
-  // Sync group advance checkbox for existing group bookings
-  document.getElementById('bk-sync-group-advance')?.addEventListener('change', (e) => {
-    const isSync = e.target.checked;
-    const advInput = document.getElementById('bk-advance');
-    const advLabel = document.getElementById('bk-advance-label');
-    const groupCount = _relatedGroupBookings.length;
-    const groupTotalAdv = _relatedGroupBookings.reduce((sum, item) => sum + (Number(item.advancePaid) || 0), 0);
-
-    if (advLabel) {
-      advLabel.textContent = isSync ? `Total Group Advance (${groupCount} Rooms) (LKR)` : 'Advance Paid (This Room Only) (LKR)';
-    }
-    if (advInput) {
-      advInput.value = isSync ? (groupTotalAdv || '') : (currentBooking?.advancePaid || '');
-    }
-    updateRemaining();
-  });
-
   document.getElementById('btn-select-all-rooms')?.addEventListener('click', () => {
     document.querySelectorAll('.bk-multi-room-cb:not(:disabled)').forEach(cb => {
       cb.checked = true;
@@ -654,6 +671,8 @@ function bindModalEvents() {
     const wrap = document.getElementById('bk-anniversary-date-wrap');
     if (wrap) wrap.style.display = e.target.checked ? 'flex' : 'none';
   });
+
+  document.getElementById('bk-record-payment')?.addEventListener('click', saveBookingPayment);
 
   // Save
   document.getElementById('booking-save-btn')?.addEventListener('click', () => saveBooking(false));
@@ -936,14 +955,39 @@ function syncOccasionDateLimits() {
 }
 
 
+async function saveBookingPayment(event) {
+  const button = event.currentTarget;
+  const booking = currentBooking;
+  const overlay = modalEl;
+  const amount = overlay.querySelector('#bk-payment-amount');
+  const method = overlay.querySelector('#bk-payment-method');
+  const kind = overlay.querySelector('#bk-payment-kind');
+  button.disabled = true;
+  try {
+    const updated = await recordCashierPayment(booking, method.value, amount.value, kind.value);
+    showToast('Payment saved to the booking and Cashier.', 'success');
+    if (!overlay.isConnected || modalEl !== overlay) return;
+    Object.assign(booking, updated);
+    overlay.querySelector('#bk-paid-total').textContent = formatCurrency(getBookingPaid(booking));
+    amount.value = (getBookingBalanceCents(booking) / 100).toFixed(2);
+    method.value = '';
+    updateRemaining();
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function updateRemaining() {
   const full = parseFloat(document.getElementById('bk-fullprice')?.value) || 0;
-  const adv  = parseFloat(document.getElementById('bk-advance')?.value) || 0;
+  const adv = currentBooking
+    ? Number(currentBooking.advancePaid) || 0
+    : parseFloat(document.getElementById('bk-advance')?.value) || 0;
   const disc = parseFloat(document.getElementById('bk-discount')?.value) || 0;
 
   // Update Advance Division helper banner
   const isMulti = !currentBooking && !!document.getElementById('bk-mode-multi')?.checked;
-  const isGroupEdit = Boolean(currentBooking && _relatedGroupBookings?.length > 1 && document.getElementById('bk-sync-group-advance')?.checked);
   const banner = document.getElementById('bk-advance-split-banner');
   const textEl = document.getElementById('bk-advance-split-text');
 
@@ -953,32 +997,13 @@ function updateRemaining() {
     const checked = Array.from(document.querySelectorAll('.bk-multi-room-cb:checked')).map(cb => parseInt(cb.value));
     roomCount = checked.length || 1;
     roomNumbers = checked;
-  } else if (isGroupEdit) {
-    roomCount = _relatedGroupBookings.length;
-    roomNumbers = _relatedGroupBookings.map(r => r.roomNumber).sort((a,b)=>Number(a)-Number(b));
   }
 
   let thisRoomAdv = adv;
-  let thisRoomRem = Math.max(0, full - disc - adv);
+  let thisRoomRem = Math.max(0, full - disc - adv - (currentBooking?.cashierPaidCents || 0) / 100);
   let totalGroupRem = thisRoomRem;
 
-  if (isGroupEdit && roomCount > 1) {
-    const groupForDist = _relatedGroupBookings.map(rb => {
-      const isCur = (rb.id === currentBooking?.id);
-      return {
-        ...rb,
-        fullPrice: isCur ? full : Number(rb.fullPrice || 0),
-        discountAmount: isCur ? disc : Number(rb.discountAmount || 0),
-      };
-    });
-    const dist = calculateGroupAdvanceDistribution(groupForDist, adv, 'proportional');
-    const curDist = dist.find(d => d.booking.id === currentBooking?.id);
-    if (curDist) {
-      thisRoomAdv = curDist.advance;
-      thisRoomRem = curDist.remaining;
-    }
-    totalGroupRem = dist.reduce((s, d) => s + d.remaining, 0);
-  } else if (isMulti && roomCount > 1) {
+  if (isMulti && roomCount > 1) {
     thisRoomAdv = Math.floor((adv / roomCount) * 100) / 100;
     thisRoomRem = Math.max(0, full - disc - thisRoomAdv);
     totalGroupRem = thisRoomRem * roomCount;
@@ -991,7 +1016,7 @@ function updateRemaining() {
   }
 
   if (banner && textEl) {
-    if ((isMulti || isGroupEdit) && roomCount > 1) {
+    if (isMulti && roomCount > 1) {
       banner.style.display = 'block';
       textEl.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px">
@@ -1116,6 +1141,17 @@ function calcAndFill() {
 }
 
 async function saveBooking(andPrint = false) {
+  const buttons = [...modalEl.querySelectorAll('#booking-save-btn, #booking-save-print-btn, #bk-record-payment')];
+  if (buttons.some(button => button.disabled)) return;
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    await persistBooking(andPrint);
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
+  }
+}
+
+async function persistBooking(andPrint) {
   const name    = document.getElementById('bk-name')?.value?.trim();
   const phone   = document.getElementById('bk-phone')?.value?.trim();
   const checkIn = document.getElementById('bk-checkin')?.value;
@@ -1130,7 +1166,14 @@ async function saveBooking(andPrint = false) {
 
   const isMulti = !currentBooking && !!document.getElementById('bk-mode-multi')?.checked;
 
-  const advancePaid = parseFloat(document.getElementById('bk-advance')?.value) || 0;
+  const advancePaid = currentBooking
+    ? Number(currentBooking.advancePaid) || 0
+    : parseFloat(document.getElementById('bk-advance')?.value) || 0;
+  const initialMethod = document.getElementById('bk-initial-method')?.value;
+  if (!currentBooking && advancePaid > 0 && !initialMethod) {
+    showToast('Select Cash or Card for the advance.', 'error');
+    return;
+  }
   const discountAmount = parseFloat(document.getElementById('bk-discount')?.value) || 0;
   const discountDesc = document.getElementById('bk-discount-desc')?.value?.trim() || '';
 
@@ -1255,19 +1298,17 @@ async function saveBooking(andPrint = false) {
             isGroupBooking: true
           };
 
-          const docRef = await createBooking(roomData);
-          createdBookings.push({
-            ...roomData,
-            id: docRef?.id || null
-          });
+          createdBookings.push(roomData);
         }
 
+        const refs = await createBookings(createdBookings, initialMethod);
+        createdBookings.forEach((room, index) => { room.id = refs[index].id; });
         hideSpinner();
         closeModal();
         showToast(`🎉 Group booking confirmed! ${count} rooms booked (${selectedRooms.join(', ')}).`, 'success');
         if (onSavedCallback) onSavedCallback(createdBookings[0]);
         if (andPrint) {
-          openConsolidatedPrintBill(createdBookings, { allBookings: _allBookings });
+          printSavedBooking(() => openConsolidatedPrintBill(createdBookings));
         }
         return;
       } catch (err) {
@@ -1309,7 +1350,8 @@ async function saveBooking(andPrint = false) {
     advancePaid,
     discountAmount,
     discountDesc,
-    remaining: Math.max(0, fullPrice - discountAmount - advancePaid),
+    remaining: Math.max(0, fullPrice - discountAmount - advancePaid - (currentBooking?.cashierPaidCents || 0) / 100),
+    ...(currentBooking?.cashierPaidCents ? { cashierPaidCents: currentBooking.cashierPaidCents } : {}),
     passportNumber: document.getElementById('bk-passport')?.value?.trim() || '',
     companyName: document.getElementById('bk-company')?.value?.trim() || '',
     source: document.getElementById('bk-source')?.value,
@@ -1333,46 +1375,13 @@ async function saveBooking(andPrint = false) {
   try {
     let savedId = currentBooking?.id;
     if (currentBooking) {
-      const isGroupEdit = Boolean(_relatedGroupBookings?.length > 1 && document.getElementById('bk-sync-group-advance')?.checked);
-      if (isGroupEdit) {
-        const groupForDist = _relatedGroupBookings.map(rb => {
-          const isCurrent = (rb.id === currentBooking.id);
-          return {
-            ...rb,
-            fullPrice: isCurrent ? fullPrice : Number(rb.fullPrice || 0),
-            discountAmount: isCurrent ? discountAmount : Number(rb.discountAmount || 0),
-          };
-        });
-
-        const dist = calculateGroupAdvanceDistribution(groupForDist, advancePaid, 'proportional');
-        for (let i = 0; i < dist.length; i++) {
-          const d = dist[i];
-          const rb = _relatedGroupBookings[i];
-          const isCurrent = (rb.id === currentBooking.id);
-          if (isCurrent) {
-            data.advancePaid = d.advance;
-            data.remaining = d.remaining;
-            rb.fullPrice = fullPrice;
-            rb.discountAmount = discountAmount;
-            rb.advancePaid = d.advance;
-            rb.remaining = d.remaining;
-          } else {
-            await updateBooking(rb.id, {
-              advancePaid: d.advance,
-              remaining: d.remaining
-            });
-            rb.advancePaid = d.advance;
-            rb.remaining = d.remaining;
-          }
-        }
-      }
-
-      await updateBooking(currentBooking.id, data);
-      showToast(isGroupEdit
-        ? `Booking updated! Total advance of ${formatCurrency(advancePaid)} distributed proportionally across all ${_relatedGroupBookings.length} rooms! 🎉`
-        : 'Booking updated successfully! 🎉', 'success');
+      const bookingChanges = { ...data };
+      delete bookingChanges.advancePaid;
+      delete bookingChanges.cashierPaidCents;
+      await updateBooking(currentBooking.id, bookingChanges);
+      showToast('Booking updated successfully! 🎉', 'success');
     } else {
-      const ref = await createBooking(data);
+      const ref = await createBooking(data, initialMethod);
       savedId = ref?.id || null;
       showToast('Booking confirmed! 🎉', 'success');
     }
@@ -1380,12 +1389,21 @@ async function saveBooking(andPrint = false) {
     closeModal();
     if (onSavedCallback) onSavedCallback(data);
     if (andPrint) {
-      openPrintBill({ ...data, id: savedId }, { allBookings: _allBookings });
+      printSavedBooking(() => openPrintBill({ ...data, id: savedId }, _allBookings));
     }
   } catch (err) {
     hideSpinner();
     console.error(err);
     showToast('Failed to save booking: ' + err.message, 'error');
+  }
+}
+
+function printSavedBooking(openBill) {
+  try {
+    openBill();
+  } catch (error) {
+    console.error('Could not open the saved booking bill:', error);
+    showToast('Booking saved. Open the bill from the booking list to print it.', 'warning');
   }
 }
 

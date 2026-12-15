@@ -133,7 +133,8 @@ function renderCategory(category) {
     </div>
     ${category.entries.map(entry => {
       const [date, , method, customer, room, description] = getCashierTransactionFields(entry);
-      const detail = entry.type === 'expense' ? description : room ? `${customer} · Room ${room}` : customer;
+      const guest = room ? `${customer} · Room ${room}` : customer;
+      const detail = entry.type === 'expense' ? description : entry.paymentKind === 'advance' ? `Advance · ${guest}` : guest;
       return `
         <div class="cashier-receipt-entry cashier-receipt-transaction">
           <div>${escapeHtml(date)} · ${method}</div>

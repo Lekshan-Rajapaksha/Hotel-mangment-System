@@ -1,3 +1,4 @@
+import { getBookingPaid } from '../../utils/billingHelpers.js';
 // src/pages/admin/analyticsPage.js — Admin analytics with profit, income, expenses & payroll summary
 import { subscribeAllBookings } from '../../services/bookingService.js';
 import { subscribeUtilityBills } from '../../services/utilityBillService.js';
@@ -1281,7 +1282,7 @@ function updateFinancialCards({
     if (currentDateFilter) {
       bksSub.textContent = `${checkInBookingsCount} check-in(s) · ${occupiedRoomsCount} room(s) in-house`;
     } else {
-      const paidCount = bookings.filter(b => Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - (Number(b.advancePaid)||0)) <= 0).length;
+      const paidCount = bookings.filter(b => Math.max(0, (Number(b.fullPrice)||0) - (Number(b.discountAmount)||0) - getBookingPaid(b)) <= 0).length;
       bksSub.textContent = `${paidCount} fully paid · ${bookingsCount - paidCount} with balance`;
     }
   }
@@ -1785,9 +1786,9 @@ function updateCashFlowSummary(bookings, bills, salaries, commissions = 0, profi
   const container = document.getElementById('cashflow-summary-content');
   if (!container) return;
 
-  const totalAdvance = bookings.reduce((s, b) => s + Number(b.advancePaid || 0), 0);
+  const totalAdvance = bookings.reduce((s, b) => s + getBookingPaid(b), 0);
   const totalRemaining = bookings.reduce((s, b) => {
-    const rem = Math.max(0, Number(b.fullPrice || 0) - Number(b.discountAmount || 0) - Number(b.advancePaid || 0));
+    const rem = Math.max(0, Number(b.fullPrice || 0) - Number(b.discountAmount || 0) - getBookingPaid(b));
     return s + rem;
   }, 0);
 
@@ -2525,7 +2526,7 @@ function generateReport(year, monthFilter, singleDate = null, dateRange = null) 
   });
   const incomeDetailHtml = sortedBooks.map((b, idx) => {
     const nights  = nightCount(b.checkIn, b.checkOut);
-    const advance = Number(b.advancePaid || 0);
+    const advance = getBookingPaid(b);
     const balance = Math.max(0, Number(b.fullPrice || 0) - Number(b.discountAmount || 0) - advance);
     return `<tr class="${idx % 2 === 0 ? 'row-even' : ''}">
       <td>${fmtD(b.checkIn)}</td>

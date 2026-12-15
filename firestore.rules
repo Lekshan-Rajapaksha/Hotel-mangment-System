@@ -1,6 +1,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isCashierAdmin() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) == 'admin';
+    }
+
     function linkedExpensePath(sourceCollection, sourceId) {
       let entryId = sourceCollection + '_' + sourceId;
       return /databases/$(database)/documents/cashierEntries/$(entryId);
@@ -64,16 +68,55 @@ service cloud.firestore {
         );
     }
 
-    // Bookings: authenticated users can read all; write/delete requires auth
+    // Staff can manage bookings. Permanent deletion goes through an administrator.
     match /bookings/{bookingId} {
+      function matchesBookingPayment(previousCents) {
+        let booking = request.resource.data;
+        let payment = getAfter(/databases/$(database)/documents/cashierEntries/$(booking.lastCashierPaymentId)).data;
+        return booking.status == 'active'
+          && booking.cashierPaidCents is int
+          && booking.cashierPaidCents == previousCents + payment.amountCents
+          && payment.bookingId == bookingId
+          && payment.paymentKind in ['advance', 'payment']
+          && payment.createdBy == request.auth.uid
+          && payment.createdAt == request.time;
+      }
+      function matchesRemovedBookingPayment() {
+        let booking = request.resource.data;
+        let paymentPath = /databases/$(database)/documents/cashierEntries/$(booking.lastRemovedCashierPaymentId);
+        let payment = get(paymentPath).data;
+        return isCashierAdmin()
+          && booking.diff(resource.data).affectedKeys().hasOnly([
+            'cashierPaidCents', 'lastRemovedCashierPaymentId', 'remaining'
+          ])
+          && payment.bookingId == bookingId
+          && payment.paymentKind in ['advance', 'payment']
+          && booking.cashierPaidCents is int
+          && booking.cashierPaidCents >= 0
+          && booking.cashierPaidCents == resource.data.cashierPaidCents - payment.amountCents
+          && !existsAfter(paymentPath);
+      }
       allow read: if request.auth != null;
       allow create: if request.auth != null
         && request.resource.data.guestName is string
         && request.resource.data.roomNumber is number
         && request.resource.data.roomNumber >= 100
-        && request.resource.data.roomNumber <= 106;
-      allow update: if request.auth != null;
-      allow delete: if request.auth != null;
+        && request.resource.data.roomNumber <= 106
+        && !request.resource.data.keys().hasAny(['lastRemovedCashierPaymentId'])
+        && (!request.resource.data.keys().hasAny(['cashierPaidCents', 'lastCashierPaymentId'])
+          || matchesBookingPayment(0));
+      allow update: if request.auth != null
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'cashierPaidCents', 'lastCashierPaymentId', 'lastRemovedCashierPaymentId'
+            ])
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'cashierPaidCents', 'lastCashierPaymentId', 'remaining'
+            ])
+            && matchesBookingPayment(resource.data.get('cashierPaidCents', 0)))
+          || matchesRemovedBookingPayment());
+      allow delete: if request.auth != null && isCashierAdmin()
+        && (!resource.data.keys().hasAny(['lastCashierPaymentId'])
+          || !existsAfter(/databases/$(database)/documents/cashierEntries/$(resource.data.lastCashierPaymentId)));
     }
 
     // Delete requests: any authenticated user can create & read;
@@ -151,10 +194,6 @@ service cloud.firestore {
     }
 
     match /cashierEntries/{entryId} {
-      function isCashierAdmin() {
-        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) == 'admin';
-      }
-
       function isCashierToday() {
         // The hotel day starts at midnight in Sri Lanka (UTC+05:30).
         let offset = duration.value(330, 'm');
@@ -163,11 +202,12 @@ service cloud.firestore {
           && resource.data.createdAt < start + duration.value(1, 'd');
       }
 
-      function matchesActiveBooking(entry) {
-        let booking = get(/databases/$(database)/documents/bookings/$(entry.bookingId)).data;
+      function matchesUpdatedBooking(entry) {
+        let booking = getAfter(/databases/$(database)/documents/bookings/$(entry.bookingId)).data;
         return booking.status == 'active'
-          && entry.guestName == booking.guestName
-          && entry.roomNumber == booking.roomNumber;
+          && booking.lastCashierPaymentId == entryId
+          && booking.guestName == entry.guestName
+          && booking.roomNumber == entry.roomNumber;
       }
 
       function paidSourcePath(entry) {
@@ -205,6 +245,14 @@ service cloud.firestore {
           && matchesLaundryPayment(getAfter(paidSourcePath(entry)).data, entry.sourceId, entry);
       }
 
+      function canDeleteBookingPayment(entry) {
+        let booking = /databases/$(database)/documents/bookings/$(entry.bookingId);
+        return !existsAfter(booking)
+          || !entry.keys().hasAny(['paymentKind'])
+          || (getAfter(booking).data.lastRemovedCashierPaymentId == entryId
+            && getAfter(booking).data.cashierPaidCents == get(booking).data.cashierPaidCents - entry.amountCents);
+      }
+
       allow read: if request.auth != null && (isCashierToday() || isCashierAdmin());
       allow create: if request.auth != null
         && request.resource.data.createdBy == request.auth.uid
@@ -218,11 +266,12 @@ service cloud.firestore {
           (request.resource.data.type == 'payment'
             && request.resource.data.keys().hasOnly([
               'type', 'method', 'amountCents', 'createdBy', 'createdAt',
-              'bookingId', 'guestName', 'roomNumber'
+              'bookingId', 'guestName', 'roomNumber', 'paymentKind'
             ])
             && request.resource.data.method in ['cash', 'card']
             && request.resource.data.bookingId is string
-            && matchesActiveBooking(request.resource.data))
+            && request.resource.data.paymentKind in ['advance', 'payment']
+            && matchesUpdatedBooking(request.resource.data))
           ||
           (request.resource.data.type == 'expense'
             && request.resource.data.keys().hasOnly([
@@ -248,7 +297,11 @@ service cloud.firestore {
             && !existsAfter(paidSourcePath(resource.data)))
           || (isLaundryPayment(resource.data)
             && (!existsAfter(paidSourcePath(resource.data))
-              || getAfter(paidSourcePath(resource.data)).data.cashierAmountCents == 0)));
+              || getAfter(paidSourcePath(resource.data)).data.cashierAmountCents == 0))
+          || (resource.data.type == 'payment'
+            && resource.data.get('bookingId', null) is string
+            && isCashierAdmin()
+            && canDeleteBookingPayment(resource.data)));
     }
 
     match /laundryOrders/{orderId} {

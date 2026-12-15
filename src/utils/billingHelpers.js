@@ -17,7 +17,7 @@ export function calculateGroupAdvanceDistribution(bookings, totalAdvance, mode =
   const items = bookings.map(b => {
     const full = Math.round((Number(b.fullPrice) || 0) * 100) / 100;
     const disc = Math.round((Number(b.discountAmount) || 0) * 100) / 100;
-    const netBill = Math.max(0, Math.round((full - disc) * 100) / 100);
+    const netBill = Math.max(0, (Math.round((full - disc) * 100) - (b.cashierPaidCents || 0)) / 100);
     return {
       booking: b,
       full,
@@ -157,4 +157,13 @@ export function calculateGroupAdvanceDistribution(bookings, totalAdvance, mode =
   });
 
   return items;
+}
+
+export function getBookingPaid(booking) {
+  return (Number(booking.advancePaid) || 0) + (Number(booking.cashierPaidCents) || 0) / 100;
+}
+
+export function getBookingBalanceCents(booking) {
+  return Math.max(0, Math.round(((Number(booking.fullPrice) || 0) -
+    (Number(booking.discountAmount) || 0) - getBookingPaid(booking)) * 100));
 }
