@@ -37,6 +37,7 @@ export function renderCashierReport(isAdmin) {
       <div class="cashier-grid cashier-report-totals" aria-live="polite">
         ${renderTotal('cashBalance', 'Net cash', 'money', 'green')}
         ${renderTotal('cardPayments', 'Card payments', 'credit-card', 'blue')}
+        ${renderTotal('chequePayments', 'Cheque payments', 'receipt', 'purple')}
         ${renderTotal('cashPayments', 'Cash payments', 'money', 'teal')}
         ${renderTotal('expenses', 'Cash expenses', 'receipt', 'orange')}
       </div>

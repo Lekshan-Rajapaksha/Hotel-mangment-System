@@ -366,6 +366,7 @@ export async function openBookingModal(opts = {}) {
                   <option value="">Select if an advance was received</option>
                   <option value="cash">Cash</option>
                   <option value="card">Card</option>
+                  <option value="cheque">Cheque</option>
                 </select>
               </div>` : currentBooking.status === 'active' ? `
               <details open style="margin-bottom:14px">
@@ -381,9 +382,10 @@ export async function openBookingModal(opts = {}) {
                   <div class="form-group">
                     <label class="form-label" for="bk-payment-method">Payment method</label>
                     <select class="form-control" id="bk-payment-method">
-                      <option value="">Select Cash or Card</option>
+                      <option value="">Select Cash, Card or Cheque</option>
                       <option value="cash">Cash</option>
                       <option value="card">Card</option>
+                      <option value="cheque">Cheque</option>
                     </select>
                   </div>
                   <div class="form-group">
@@ -1171,7 +1173,7 @@ async function persistBooking(andPrint) {
     : parseFloat(document.getElementById('bk-advance')?.value) || 0;
   const initialMethod = document.getElementById('bk-initial-method')?.value;
   if (!currentBooking && advancePaid > 0 && !initialMethod) {
-    showToast('Select Cash or Card for the advance.', 'error');
+    showToast('Select Cash, Card or Cheque for the advance.', 'error');
     return;
   }
   const discountAmount = parseFloat(document.getElementById('bk-discount')?.value) || 0;

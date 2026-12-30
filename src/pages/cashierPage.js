@@ -36,6 +36,7 @@ export function renderCashierPage(container, { isAdmin = false } = {}) {
               <option value="">Select a method</option>
               <option value="cash">Cash</option>
               <option value="card">Card</option>
+              <option value="cheque">Cheque</option>
             </select>
           </div>
           ${renderAmountField('payment')}
