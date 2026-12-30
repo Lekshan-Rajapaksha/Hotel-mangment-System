@@ -410,7 +410,7 @@ function renderOrdersTable() {
     }
 
     const payBadge = isPaid
-      ? `<button class="btn-toggle-pay" data-id="${o.id}" data-current="${o.paymentStatus}" title="Click to toggle payment status" style="cursor:pointer; background:rgba(34,197,94,0.12); color:#16a34a; border:1px solid rgba(34,197,94,0.3); border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:700">✓ Paid${o.paymentMethod === 'cash' ? ' · Cash' : o.paymentMethod === 'card' ? ' · Card' : ''}</button>`
+      ? `<button class="btn-toggle-pay" data-id="${o.id}" data-current="${o.paymentStatus}" title="Click to toggle payment status" style="cursor:pointer; background:rgba(34,197,94,0.12); color:#16a34a; border:1px solid rgba(34,197,94,0.3); border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:700">✓ Paid${o.paymentMethod === 'cash' ? ' · Cash' : o.paymentMethod === 'card' ? ' · Card' : o.paymentMethod === 'cheque' ? ' · Cheque' : ''}</button>`
       : `<button class="btn-toggle-pay" data-id="${o.id}" data-current="${o.paymentStatus}" title="Click to mark as paid" style="cursor:pointer; background:rgba(239,68,68,0.12); color:#dc2626; border:1px solid rgba(239,68,68,0.3); border-radius:12px; padding:3px 10px; font-size:0.75rem; font-weight:700">✕ Unpaid</button>`;
 
     const customerBadge = isExisting
@@ -672,9 +672,10 @@ function openLaundryModal(editData = null) {
           <div class="form-group" style="margin-bottom:16px">
             <label class="form-label" for="modal-laundry-method">Payment method</label>
             <select class="form-control" id="modal-laundry-method">
-              <option value="">Select Cash or Card</option>
+              <option value="">Select Cash, Card or Cheque</option>
               <option value="cash" ${editData?.paymentMethod === 'cash' ? 'selected' : ''}>Cash</option>
               <option value="card" ${editData?.paymentMethod === 'card' ? 'selected' : ''}>Card</option>
+              <option value="cheque" ${editData?.paymentMethod === 'cheque' ? 'selected' : ''}>Cheque</option>
             </select>
           </div>
 

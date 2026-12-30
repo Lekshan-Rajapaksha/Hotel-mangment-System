@@ -107,7 +107,8 @@ function renderReceipt(groups, totals, dateRange) {
       <div class="cashier-receipt-entry">
         ${renderAmount('Cash income', totals.cashPayments)}
         ${renderAmount('Card income', totals.cardPayments)}
-        ${renderAmount('Total income', totals.cashPayments + totals.cardPayments)}
+        ${renderAmount('Cheque income', totals.chequePayments)}
+        ${renderAmount('Total income', totals.cashPayments + totals.cardPayments + totals.chequePayments)}
         ${renderAmount('Cash expenses', totals.expenses)}
       </div>
       ${groups.map(group => `

@@ -11,6 +11,8 @@ import { renderCommissionPage, destroyCommissionPage } from '../receptionist/com
 import { renderLaundryPage, destroyLaundryPage } from '../laundryPage.js';
 import { renderCashierPage, destroyCashierPage } from '../cashierPage.js';
 
+import { renderMonthlyPage } from './monthlyPage.js';
+
 let currentPage = 'calendar';
 
 export function renderAdminDashboard(user, userProfile) {
@@ -69,6 +71,8 @@ function loadPage(page) {
     renderBillsPage(container);
   } else if (page === 'cashier') {
     renderCashierPage(container, { isAdmin: true });
+  } else if (page === 'monthly') {
+    renderMonthlyPage(container);
   } else if (page === 'laundry') {
     renderLaundryPage(container, { isAdmin: true });
   } else if (page === 'utility') {

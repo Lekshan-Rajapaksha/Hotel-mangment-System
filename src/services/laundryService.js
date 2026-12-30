@@ -84,8 +84,8 @@ function preparePayment(order, previousPaidAt = null) {
   if (order.price < 0 || !Number.isSafeInteger(amountCents)) {
     throw new Error('Enter a valid laundry price.');
   }
-  if (paid && !['cash', 'card'].includes(order.paymentMethod)) {
-    throw new Error('Select Cash or Card for this laundry payment.');
+  if (paid && !['cash', 'card', 'cheque'].includes(order.paymentMethod)) {
+    throw new Error('Select Cash, Card or Cheque for this laundry payment.');
   }
 
   return {

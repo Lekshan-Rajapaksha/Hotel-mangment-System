@@ -42,7 +42,7 @@ export function recordCashierPayment(booking, method, amount, kind = 'payment') 
 export function linkBookingPayment(write, bookingRef, booking, method, amountCents, kind, entry = doc(entries)) {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in to record a payment.');
-  if (!['cash', 'card'].includes(method)) throw new Error('Select Cash or Card.');
+  if (!['cash', 'card', 'cheque'].includes(method)) throw new Error('Select Cash, Card or Cheque.');
   if (!['advance', 'payment'].includes(kind)) throw new Error('Select a payment type.');
 
   const due = getBookingBalanceCents(booking);

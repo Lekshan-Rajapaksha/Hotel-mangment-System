@@ -47,11 +47,12 @@ export function getCashierRange(period, date) {
 }
 
 export function summarizeCashierEntries(entries) {
-  const totals = { cashPayments: 0, cardPayments: 0, expenses: 0 };
+  const totals = { cashPayments: 0, cardPayments: 0, chequePayments: 0, expenses: 0 };
   for (const entry of entries) {
     if (entry.type === 'expense') totals.expenses += entry.amountCents;
     else if (entry.method === 'cash') totals.cashPayments += entry.amountCents;
-    else totals.cardPayments += entry.amountCents;
+    else if (entry.method === 'card') totals.cardPayments += entry.amountCents;
+    else if (entry.method === 'cheque') totals.chequePayments += entry.amountCents;
   }
   return { ...totals, cashBalance: totals.cashPayments - totals.expenses };
 }
@@ -61,7 +62,7 @@ export function getCashierTransactionFields(entry) {
   return [
     transactionTime.format(entry.createdAt.toDate()),
     entry.type === 'expense' ? (expenseTypes[entry.sourceCollection] ?? 'Bill payment') : 'Customer payment',
-    entry.method === 'card' ? 'Card' : 'Cash',
+    getPaymentMethodLabel(entry.method),
     entry.guestName ?? '',
     entry.roomNumber ?? '',
     entry.description ?? ''
@@ -73,6 +74,7 @@ export function groupCashierEntries(entries) {
   const laundry = { label: 'Laundry income', entries: [], totalCents: 0 };
   const employee = { label: 'Employee payments', entries: [], totalCents: 0 };
   const utility = { label: 'Utility payments', entries: [], totalCents: 0 };
+  const commission = { label: 'Commissions', entries: [], totalCents: 0 };
   const other = { label: 'Other cash expenses', entries: [], totalCents: 0 };
 
   for (const entry of entries) {
@@ -80,6 +82,7 @@ export function groupCashierEntries(entries) {
     if (entry.type === 'expense') {
       if (entry.sourceCollection === 'employeeSalaryPayments') category = employee;
       else if (entry.sourceCollection === 'utilityBills') category = utility;
+      else if (entry.sourceCollection === 'commissions') category = commission;
       else category = other;
     } else if (entry.sourceCollection === 'laundryOrders') {
       category = laundry;
@@ -90,6 +93,10 @@ export function groupCashierEntries(entries) {
 
   return [
     { label: 'Income', categories: [room, laundry] },
-    { label: 'Expenses', categories: [employee, utility, other] }
+    { label: 'Expenses', categories: [employee, utility, commission, other] }
   ];
+}
+
+export function getPaymentMethodLabel(method) {
+  return { cash: 'Cash', card: 'Card', cheque: 'Cheque' }[method] || 'Unspecified';
 }

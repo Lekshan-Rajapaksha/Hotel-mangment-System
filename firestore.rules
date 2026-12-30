@@ -33,7 +33,7 @@ service cloud.firestore {
 
     function matchesLaundryPayment(order, orderId, entry) {
       return order.paymentStatus == 'paid'
-        && order.paymentMethod in ['cash', 'card']
+        && order.paymentMethod in ['cash', 'card', 'cheque']
         && order.cashierAmountCents is int
         && order.cashierAmountCents > 0
         && order.cashierAmountCents <= 9007199254740991
@@ -268,7 +268,7 @@ service cloud.firestore {
               'type', 'method', 'amountCents', 'createdBy', 'createdAt',
               'bookingId', 'guestName', 'roomNumber', 'paymentKind'
             ])
-            && request.resource.data.method in ['cash', 'card']
+            && request.resource.data.method in ['cash', 'card', 'cheque']
             && request.resource.data.bookingId is string
             && request.resource.data.paymentKind in ['advance', 'payment']
             && matchesUpdatedBooking(request.resource.data))

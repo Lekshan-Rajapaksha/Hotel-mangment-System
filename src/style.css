@@ -4648,3 +4648,16 @@ details[open] .notif-expand-hint { transform: rotate(180deg); }
     display: block;
   }
 }
+
+.monthly-results {
+  display: grid;
+  gap: 16px;
+}
+
+.monthly-results h4 {
+  margin-top: 20px;
+}
+
+#monthly-status:empty {
+  display: none;
+}

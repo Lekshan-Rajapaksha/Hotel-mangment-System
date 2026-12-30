@@ -22,6 +22,7 @@ export function renderSidebar(role, currentPage, onNavigate, userName) {
     { id: 'analytics',    icon: icon('analytics'),     label: 'Analytics' },
     { id: 'bills',        icon: icon('receipt'),       label: 'All Bills' },
     cashierLink,
+    { id: 'monthly', icon: icon('calendar'), label: 'Monthly' },
     { id: 'laundry',      icon: icon('laundry'),       label: 'Laundry' },
     { id: 'utility',      icon: icon('zap'),           label: 'Utility' },
     { id: 'employees',    icon: icon('users'),         label: 'Employees' },
